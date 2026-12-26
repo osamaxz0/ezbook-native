@@ -1235,6 +1235,7 @@ section { margin-bottom: 64px; }
 .install-title { font: var(--type-title-lg-em); margin: 0 0 8px; }
 .install-copy p { margin: 0 0 6px; max-width: 52ch; line-height: 1.6; }
 .install-note { color: var(--on-surface-variant); font-size: .9375rem; }
+.install-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 
 /* hero: real Statistics screen capture, framed like the site's own cards */
 .hero-shot {

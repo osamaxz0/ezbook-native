@@ -54,7 +54,7 @@ services, no telemetry and no update checks.
 | **Obtainium** | [Add repository](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/osamaxz0/ezbook-native) |
 | **GitHub Releases** | [Latest release](https://github.com/osamaxz0/ezbook-native/releases/latest) |
 | **Website** | [ezbooknative.site](https://ezbooknative.site) |
-| ~~F-Droid~~ | _Coming soon_ |
+| **F-Droid** | _Not yet listed_ |
 
 ## 🧱 Built with
 
