@@ -35,6 +35,13 @@ android {
 
     buildTypes {
         release {
+            // Keep META-INF/version-control-info.textproto out of the APK:
+            // it embeds the git commit/tag state of the build directory, which
+            // differs between a local build, CI and an F-Droid rebuild from
+            // the tagged source and breaks reproducible-build verification.
+            vcsInfo {
+                include = false
+            }
             // Missing keystore (laptops / CI without secrets) -> fall back
             // to the debug key so `assembleRelease` stays runnable. Local
             // builds with local.properties keep their real release signing.
