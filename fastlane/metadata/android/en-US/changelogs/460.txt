@@ -1,0 +1,8 @@
+First public release.
+
+- Native Android client for any ezBookkeeping 2.x server or a serverless local ledger.
+- Material 3 Expressive UI, dynamic colour, light/dark/system, frosted headers.
+- Overview, Details, Quick Add, Statistics with charts and range totals.
+- Multiple profiles/accounts, 2FA + recovery codes, biometric lock, amount masking.
+- Offline mirror, write queue with conflict review, reconnect sync.
+- Encrypted .ezbk backup/restore, CSV/TSV import, photo attachments.

@@ -1,0 +1,20 @@
+ezBookkeeping Native is a fast, private Android client for ezBookkeeping 2.x — or a complete serverless ledger that lives entirely on your phone.
+
+Connect to any self-hosted ezBookkeeping 2.x server over HTTPS, LAN HTTP, or a self-installed CA. Or skip the server entirely and keep a local ledger with full balances, categories, and accounts on the device.
+
+FEATURES
+- Material 3 Expressive design: dynamic wallpaper colour or nine hand-checked seed palettes, light/dark/system appearance, frosted headers.
+- Overview with net assets, account strip, and recent transactions.
+- Details with month navigation, search across cached months, type/day filters, sorting, photos, tags, location, and edit/delete with a 6-second Undo banner.
+- Quick Add sheet with expense/income/transfer, calculator input, account/category pickers, saved drafts, share-target input, and a launcher shortcut.
+- Statistics with expense/income switcher, donut chart, category progress rows, and a Range totals page with per-account/per-category breakdowns and multi-select drilldown.
+- Multiple server profiles and accounts, password + 2FA + recovery-code sign-in.
+- Offline-first: scoped Room mirror for browsing without a connection, local write queue with conflict review, and reconnect sync with progress.
+- Encrypted .ezbk backup and restore with preview and rolling safety copy; CSV/TSV import.
+- Biometric app lock with auto-lock, private amount masking on every money surface.
+- Effects mode (Auto/On/Off), reduced-motion and TalkBack-aware motion, tablet rail and adaptive layouts.
+
+PRIVACY
+No Google services, no analytics, no telemetry, and no network update checks. Network access only goes to the server you enter, and tokens are stored in Android encrypted preferences.
+
+ezBookkeeping Native is open source under the Apache-2.0 license. Third-party notices are included in the repository.
