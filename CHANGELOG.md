@@ -31,7 +31,9 @@ First public release.
   call (the About row links to F-Droid or GitHub Releases as appropriate).
 - **Build quality:** Kotlin build is warning-clean (`allWarningsAsErrors`),
   Room schema v5 exported and guarded by `LedgerSchemaGuardTest`, and the
-  release workflow runs unit tests before `assembleRelease`.
+  release workflow runs unit tests before `assembleRelease`. Release APKs are
+  reproducible (no VCS metadata embedded) and the F-Droid listing metadata is
+  shipped under `fastlane/`.
 
 Licensed under Apache-2.0; third-party notices are in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

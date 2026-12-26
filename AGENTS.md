@@ -234,6 +234,23 @@ batch.
 - **Material shapes masks** are polygons/bullets only; never render via glyph
   strings.
 
+## F-Droid & reproducible builds
+
+- **Listing metadata lives in `fastlane/metadata/android/en-US/`** (title,
+  short/full description, 512px `images/icon.png`, `images/phoneScreenshots/`,
+  `changelogs/<versionCode>.txt`). Keep screenshots in sync with the site.
+- **Release builds are reproducible:** the `release` build type sets
+  `vcsInfo { include = false }` so no `META-INF/version-control-info.textproto`
+  is embedded (it would contain the builder's commit/tag state). Never remove
+  that block. A rebuild from the release tag must match the shipped APK after
+  copying signatures (`apksigcopier compare`), not necessarily in raw SHA-256.
+- Build releases with JDK 17 (the app targets Java 17); F-Droid's metadata
+  installs `platforms;android-37.0` and `build-tools;37.0.0` in `prebuild`.
+- F-Droid metadata (`metadata/io.github.osamaxz0.ezbooknative.yml` in
+  fdroiddata) pins `Binaries` to the GitHub release APK and
+  `AllowedAPKSigningKeys` to the release certificate SHA-256. When the signing
+  key changes, update that fingerprint too.
+
 ## Versioning & workflow
 
 - Scheme `MAJOR.MINOR.PATCH` (`1.x` for the public line); `versionCode` strictly
