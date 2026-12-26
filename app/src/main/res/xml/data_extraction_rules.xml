@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data extraction rules for API 31+ (0.99.4).
+     Exclude device-key-bound EncryptedSharedPreferences (ebk_store.xml) and
+     disposable cache prefs (ebk_cache.xml) from both cloud backup and
+     device-to-device transfer; local ledger DB and filesDir photos/avatars
+     remain eligible. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="ebk_store.xml" />
+        <exclude domain="sharedpref" path="ebk_cache.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="ebk_store.xml" />
+        <exclude domain="sharedpref" path="ebk_cache.xml" />
+    </device-transfer>
+</data-extraction-rules>

@@ -1,0 +1,8 @@
+plugins {
+    id("com.android.application") version "9.4.1" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false
+    // KSP for Room's code generation. 2.3.14 is the first line compatible with
+    // AGP 9's built-in Kotlin (google/ksp#2615); pinned deliberately — re-check
+    // it after any AGP/Kotlin bump.
+    id("com.google.devtools.ksp") version "2.3.14" apply false
+}

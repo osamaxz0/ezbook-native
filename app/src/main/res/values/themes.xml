@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Viewer Dialog window animations (0.92.33): the platform default exit
+         animation (fade + upward transform applied to the dying window
+         surface) played over the already-landed thumbnail and read as a
+         ghost copy of the photo drifting up off it (owner A15 recordings,
+         frame-verified Dec 14). Keep the platform fade-in on enter; no exit
+         animation — the Compose flight owns the close. Applied at runtime
+         via the viewerDialogWindow() walker in AppRoot. -->
+    <style name="ViewerWindowAnimations">
+        <item name="android:windowEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:windowExitAnimation">@null</item>
+    </style>
+
+    <style name="Theme.EzBook" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <!-- QuickAddActivity: a transparent window so the launcher shows through the
+         scrim, and so the sheet's entrance starts from the bottom edge of the
+         screen rather than from a card. Not floating — a floating window would be
+         inset by the platform and could never be full height — and no system dim,
+         because the scrim is drawn in Compose at the same 32% the in-app sheet
+         uses. The preview is disabled so nothing flashes before the first frame. -->
+    <style name="Theme.EzBook.Overlay" parent="Theme.EzBook">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+</resources>

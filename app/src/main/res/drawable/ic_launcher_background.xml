@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- plate gradient from the receipt art: #E3A06A → #B5602B top→bottom -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:startColor="#FFE3A06A"
+        android:endColor="#FFB5602B"
+        android:angle="270"
+        android:type="linear" />
+</shape>

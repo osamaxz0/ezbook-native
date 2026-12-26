@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto-backup rules for API <= 30 (0.99.4).
+     Exclude device-key-bound EncryptedSharedPreferences and disposable cache
+     prefs; keep the Room ledger DB and local filesDir photos/avatars. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="ebk_store.xml" />
+    <exclude domain="sharedpref" path="ebk_cache.xml" />
+</full-backup-content>

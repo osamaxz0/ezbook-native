@@ -1,0 +1,198 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+}
+
+android {
+    namespace = "io.github.osamaxz0.ezbooknative"
+    compileSdk 37
+
+    defaultConfig {
+        applicationId "io.github.osamaxz0.ezbooknative"
+        minSdk 26
+        targetSdk 36
+        versionCode 460
+        versionName "1.0.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        release {
+            def props = new Properties()
+            def f = rootProject.file("local.properties")
+            if (f.exists()) {
+                f.withInputStream { s -> props.load(s) }
+            }
+            if (props.getProperty("key.store")) {
+                storeFile = rootProject.file(props.getProperty("key.store"))
+                storePassword = props.getProperty("key.storePassword")
+                keyAlias = props.getProperty("key.alias")
+                keyPassword = props.getProperty("key.keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Missing keystore (laptops / CI without secrets) -> fall back
+            // to the debug key so `assembleRelease` stays runnable. Local
+            // builds with local.properties keep their real release signing.
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig = signingConfigs.release
+            } else {
+                signingConfig = signingConfigs.debug
+            }
+            minifyEnabled false
+            shrinkResources = false
+        }
+        debug {
+            minifyEnabled false
+            // Sign with the release key (when local.properties is present) so a
+            // debug build upgrades the installed release build in place, without
+            // uninstalling and losing app data. Live Edit also works on this
+            // because `debuggable` is still on.
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig = signingConfigs.release
+            }
+        }
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources.excludes += [
+            "/META-INF/{AL2.0,LGPL2.1}",
+            "META-INF/DEPENDENCIES",
+            "META-INF/INDEX.LIST",
+        ]
+    }
+
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+            // Keep the build warning-clean: any new Kotlin warning (deprecation,
+            // redundant safe call, unused expression, …) fails compilation.
+            // Unavoidable platform deprecations carry a documented @Suppress.
+            allWarningsAsErrors = true
+        }
+    }
+}
+
+/**
+ * Stable APK drop. After a variant's `assemble`, copies that variant's APK to
+ * `dist/` at the project root as `ezbooknative-<versionName>-<variant>.apk`.
+ * This is where the APK always is; `app/build/` layout varies (the debug
+ * variant hides in `build/intermediates/` on this AGP/Gradle combo, so never
+ * look there).
+ *
+ * One task per variant, attached only to that variant's assemble task. A single
+ * shared task cannot know which variant just ran, so it copied whatever APKs
+ * happened to exist — after `assembleRelease` following an older
+ * `assembleDebug`, it relabelled the stale debug APK as the new version
+ * (observed: a 0.86.4/209 debug build shipped as `0.87.0-debug.apk`).
+ *
+ * All paths are captured as plain java.io.File/String at configuration time —
+ * the task body touches no Gradle model at execution time, which the
+ * configuration cache requires.
+ */
+def distVersion = android.defaultConfig.versionName
+def distDir = rootProject.file("dist")
+
+["release", "debug"].each { variant ->
+    def cap = variant.substring(0, 1).toUpperCase() + variant.substring(1)
+    def outName = "ezbooknative-" + distVersion + "-" + variant + ".apk"
+    def apks = [
+        rootProject.file("app/build/outputs/apk/" + variant + "/app-" + variant + ".apk"),
+        rootProject.file("app/build/intermediates/apk/" + variant + "/app-" + variant + ".apk"),
+    ]
+    def outDir = distDir
+    def drop = tasks.register("dist" + cap) {
+        def candidates = apks
+        def fileName = outName
+        def dir = outDir
+        doLast {
+            def apk = candidates.find { it.exists() }
+            if (apk == null) {
+                println "dist: no " + variant + " APK at " + candidates + ", skipped"
+                return
+            }
+            dir.mkdirs()
+            def target = new java.io.File(dir, fileName)
+            target.delete()
+            new java.io.FileOutputStream(target).withCloseable { out ->
+                apk.newInputStream().withCloseable { inp -> inp.transferTo(out) }
+            }
+            println "dist: " + target
+        }
+    }
+    tasks.matching { it.name == "assemble" + cap }.configureEach { finalizedBy(drop) }
+}
+
+// Room schema export. The JSON lands in app/schemas/<database>/<version>.json and
+// is checked in: it is the schema a Migration is written against, and what a
+// MigrationTestHelper test opens. LedgerDb is no longer allowed to fall back to a
+// destructive migration (from v5 the file holds the user's local ledger), so a
+// version bump with no Migration has to be visible in review, not discovered by a
+// wipe on someone's device.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+dependencies {
+    implementation "androidx.compose.material3:material3:1.5.0-beta01"
+    implementation "androidx.compose.ui:ui:1.12.1"
+    implementation "androidx.compose.ui:ui-tooling-preview:1.12.1"
+    implementation "androidx.compose.foundation:foundation:1.12.1"
+    // Real backdrop blur for the fixed headers. 1.7.3 is the last 1.x release
+    // (Compose 1.12.0), which keeps the simple hazeSource/hazeEffect API; the
+    // 2.x rewrite needs a HazeEffectFactory for the same result.
+    implementation "dev.chrisbanes.haze:haze:1.7.3"
+    // No material-icons-extended: the 22 glyphs this app needs beyond the small
+    // core set live in ui/icons/ExtendedIcons.kt. Pulling the whole artefact in
+    // for them put ~10,000 icon classes in the dex and several MB in the APK.
+    // material-icons-core still has to be declared — material3 does not bring it
+    // transitively — and it supplies Icons plus the materialIcon/materialPath
+    // builders the vendored file uses.
+    implementation "androidx.compose.material:material-icons-core:1.7.8"
+    implementation "androidx.activity:activity-compose:1.13.0"
+    implementation "androidx.lifecycle:lifecycle-runtime-compose:2.11.0"
+    implementation "androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0"
+    implementation "androidx.navigation:navigation-compose:2.10.2"
+    implementation "androidx.security:security-crypto:1.1.0"
+    // Local ledger mirror. Room + KSP were probed on this exact toolchain
+    // before being adopted; schema v5+ requires migrations (see AGENTS.md).
+    implementation "androidx.room:room-runtime:2.8.5"
+    implementation "androidx.room:room-ktx:2.8.5"
+    ksp "androidx.room:room-compiler:2.8.5"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
+    implementation "androidx.biometric:biometric:1.1.0"
+    // FileProvider — log / crash-report export shares a real .txt file instead
+    // of an EXTRA_TEXT blob, which some targets truncate.
+    implementation "androidx.core:core:1.15.0"
+    // Camera photos carry their display rotation in the EXIF Orientation tag;
+    // BitmapFactory ignores it, so attached pictures would upload sideways.
+    // compressPicture() reads the tag and bakes the rotation into the pixels.
+    implementation "androidx.exifinterface:exifinterface:1.4.2"
+    implementation "io.coil-kt.coil3:coil:3.6.3"
+    implementation "io.coil-kt.coil3:coil-compose:3.6.3"
+    implementation "io.coil-kt.coil3:coil-svg:3.6.3"
+    implementation "io.ktor:ktor-client-okhttp:3.1.0"
+    implementation "io.coil-kt.coil3:coil-network-ktor3:3.6.3"
+    debugImplementation "androidx.compose.ui:ui-tooling:1.12.1"
+    testImplementation "junit:junit:4.13.2"
+    // android.jar's org.json is a stub on the plain-JVM unit-test classpath
+    // (0.99.1: backup model/archive tests, StorageMigrationTests).
+    testImplementation "org.json:json:20240303"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.room:room-runtime:2.8.5"
+    androidTestImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only tree cross-app sharing needs: log / crash-report exports written
+     by Share.shareTextFile. Nothing else in the app's storage is exposed. -->
+<paths>
+    <cache-path name="shared" path="shared/" />
+</paths>

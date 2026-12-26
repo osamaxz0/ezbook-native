@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher long-press shortcuts. These are the only strings the platform
+         reads from resources; the UI itself stays in Compose. -->
+    <string name="shortcut_new_transaction">New transaction</string>
+    <string name="shortcut_new_transaction_long">Add a transaction without opening the ledger</string>
+</resources>

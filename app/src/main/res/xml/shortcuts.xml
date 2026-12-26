@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press shortcut on the launcher icon: opens QuickAddActivity, which is
+     the quick-add sheet as a translucent window over the home screen. There is
+     deliberately no home-screen widget — a RemoteViews/Glance widget lives in
+     the launcher's window, so neither the app's lock nor the theme can reach it,
+     and it could only ever show an unthemed "add" button. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_transaction"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_transaction"
+        android:shortcutLongLabel="@string/shortcut_new_transaction_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.osamaxz0.ezbooknative"
+            android:targetClass="io.github.osamaxz0.ezbooknative.QuickAddActivity" />
+    </shortcut>
+</shortcuts>

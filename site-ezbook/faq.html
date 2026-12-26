@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>FAQ · ezBookkeeping Native</title>
+  <meta name="description" content="Answers about servers, data storage, updates, licensing and distribution of ezBookkeeping Native." />
+  <link rel="canonical" href="https://ezbooknative.site/faq.html" />
+  <meta property="og:title" content="FAQ · ezBookkeeping Native" />
+  <meta property="og:description" content="Answers about servers, data storage, updates, licensing and distribution of ezBookkeeping Native." />
+  <meta property="og:url" content="https://ezbooknative.site/faq.html" />
+  <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#101411" />
+  <link rel="icon" type="image/png" href="assets/icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wdth,wght@8..144,75..125,300..800&family=Roboto+Mono:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <div class="sentinel" id="sentinel"></div>
+  <a class="skip-link" href="#main">skip to content</a>
+
+  <header class="appbar" id="appbar">
+    <div class="appbar-inner">
+      <a href="index.html" class="brand" aria-label="ezBookkeeping Native home">
+        <span class="brand-mark" aria-hidden="true"><img src="assets/icon.png" alt="" /></span>
+        <span class="brand-text">ezBookkeeping</span>
+      </a>
+
+      <nav class="nav" aria-label="main">
+        <a class="nav-item" href="index.html">
+          <span class="nav-pill"><span class="icon" style="--i:url('icons/material-home.svg')" aria-hidden="true"></span></span>
+          <span class="nav-label">Home</span>
+        </a>
+        <a class="nav-item" href="features.html">
+          <span class="nav-pill"><span class="icon" style="--i:url('icons/material-spark.svg')" aria-hidden="true"></span></span>
+          <span class="nav-label">Features</span>
+        </a>
+        <a class="nav-item" href="get-started.html">
+          <span class="nav-pill"><span class="icon" style="--i:url('icons/material-download.svg')" aria-hidden="true"></span></span>
+          <span class="nav-label">Get started</span>
+        </a>
+        <a class="nav-item" href="faq.html" aria-current="page">
+          <span class="nav-pill"><span class="icon" style="--i:url('icons/material-book.svg')" aria-hidden="true"></span></span>
+          <span class="nav-label">FAQ</span>
+        </a>
+        <a class="nav-item" href="about.html">
+          <span class="nav-pill"><span class="icon" style="--i:url('icons/material-people.svg')" aria-hidden="true"></span></span>
+          <span class="nav-label">About</span>
+        </a>
+      </nav>
+
+      <div class="appbar-actions">
+        <button class="icon-btn tonal" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Theme">
+          <span class="icon icon-sun" style="--i:url('icons/material-sun.svg')" aria-hidden="true"></span>
+          <span class="icon icon-moon" style="--i:url('icons/material-moon.svg')" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page" id="main" tabindex="-1">
+    <section class="page-head">
+      <p class="kicker">FAQ</p>
+      <h1 class="page-title">Quick answers</h1>
+      <p class="page-lead">The things people ask before installing.</p>
+    </section>
+
+    <section>
+      <div class="md-content">
+        <details>
+          <summary>Does the app need a server?</summary>
+          <p>No. It works with any self-hosted <a href="https://github.com/mayswind/ezbookkeeping" target="_blank" rel="noopener">ezBookkeeping</a> 2.x server, or fully serverless as a local ledger on the device.</p>
+        </details>
+        <details>
+          <summary>Where is my data stored?</summary>
+          <p>On your device: encrypted preferences for tokens and profiles, a Room/SQLite mirror cache, an offline queue database, and receipt/avatar files in app storage. In server mode the server stays the source of truth; in serverless mode the phone is the only copy, so back it up regularly.</p>
+        </details>
+        <details>
+          <summary>Is there currency conversion?</summary>
+          <p>No. Accounts can hold different currencies and are displayed in their own currency, but the app never converts and never fetches exchange rates.</p>
+        </details>
+        <details>
+          <summary>How do I update the app?</summary>
+          <p>From F-Droid once it is listed there, or by installing the newer APK from GitHub Releases. The app never contacts anything to check for updates; the version row in Settings just links you to the right place.</p>
+        </details>
+        <details>
+          <summary>Why not on Google Play?</summary>
+          <p>Not yet. For now the app is distributed as a signed APK on GitHub Releases, and an F-Droid listing is planned. It has no Google services or telemetry either way.</p>
+        </details>
+        <details>
+          <summary>Is it affiliated with ezBookkeeping?</summary>
+          <p>No. It is an unofficial client for the <a href="https://github.com/mayswind/ezbookkeeping" target="_blank" rel="noopener">ezBookkeeping</a> server and is not affiliated with the upstream project.</p>
+        </details>
+        <details>
+          <summary>What is the license?</summary>
+          <p>The app is <strong>Apache-2.0</strong>. Third-party notices (including the MIT photo viewer from opencode-mobile and upstream ezBookkeeping) are listed in the repo's <a href="https://github.com/osamaxz0/ezbook-native/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">THIRD_PARTY_NOTICES.md</a> and in-app under Credits.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="chip" href="https://github.com/osamaxz0/ezbook-native/blob/main/LICENSE" target="_blank" rel="noopener"><span class="icon" style="--i:url('icons/material-shield.svg')" aria-hidden="true"></span>Apache-2.0</a>
+      <a class="chip" href="https://github.com/osamaxz0/ezbook-native" target="_blank" rel="noopener"><span class="icon" style="--i:url('icons/tabler-brand-github.svg')" aria-hidden="true"></span>Source</a>
+      <a class="chip" data-release-link href="https://github.com/osamaxz0/ezbook-native/releases" target="_blank" rel="noopener"><span class="icon" style="--i:url('icons/material-download.svg')" aria-hidden="true"></span>Releases</a>
+      <a class="chip" href="about.html"><span class="icon" style="--i:url('icons/material-people.svg')" aria-hidden="true"></span>About</a>
+    </div>
+  </footer>
+
+  <div id="m3e-scrollbar" class="m3e-scrollbar" role="scrollbar" aria-label="Page scroll" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+    <svg id="m3e-scroll-svg" aria-hidden="true" viewBox="0 0 22 100">
+      <line id="m3e-scroll-track" x1="11" x2="11" y1="10" y2="92"></line>
+      <circle id="m3e-scroll-stop" r="2.5" cx="11" cy="94"></circle>
+      <path id="m3e-scroll-wave" d="M11 6 L11 8"></path>
+    </svg>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

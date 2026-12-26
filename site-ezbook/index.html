@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ezBookkeeping Native</title>
+  <meta name="description" content="ezBookkeeping Native: a native Android client for ezBookkeeping. Offline-first, Material 3 Expressive, server-backed or fully serverless local ledgers." />
+  <link rel="canonical" href="https://ezbooknative.site/" />
+  <meta property="og:title" content="ezBookkeeping Native" />
+  <meta property="og:description" content="ezBookkeeping Native: a native Android client for ezBookkeeping. Offline-first, Material 3 Expressive, server-backed or fully serverless local ledgers." />
+  <meta property="og:url" content="https://ezbooknative.site/" />
+  <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#101411" />
+  <link rel="icon" type="image/png" href="assets/icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wdth,wght@8..144,75..125,300..800&family=Roboto+Mono:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <div class="sentinel" id="sentinel"></div>
+  <a class="skip-link" href="#main">skip to content</a>
+
+  <header class="appbar" id="appbar">
+    <div class="appbar-inner">
+      <a href="index.html" class="brand" aria-label="ezBookkeeping Native home">
+        <span class="brand-mark" aria-hidden="true"><img src="assets/icon.png" alt="" /></span>
+        <span class="brand-text">ezBookkeeping</span>
+      </a>
+
+      <nav class="nav" aria-label="main">
+        <a class="nav-item" href="index.html" aria-current="page">
+          <span class="nav-pill"><span class="icon" style="--i:url('icons/material-home.svg')" aria-hidden="true"></span></span>
+          <span class="nav-label">Home</span>
+        </a>
+        <a class="nav-item" href="features.html">
+          <span class="nav-pill"><span class="icon" style="--i:url('icons/material-spark.svg')" aria-hidden="true"></span></span>
+          <span class="nav-label">Features</span>
+        </a>
+        <a class="nav-item" href="get-started.html">
+          <span class="nav-pill"><span class="icon" style="--i:url('icons/material-download.svg')" aria-hidden="true"></span></span>
+          <span class="nav-label">Get started</span>
+        </a>
+        <a class="nav-item" href="faq.html">
+          <span class="nav-pill"><span class="icon" style="--i:url('icons/material-book.svg')" aria-hidden="true"></span></span>
+          <span class="nav-label">FAQ</span>
+        </a>
+        <a class="nav-item" href="about.html">
+          <span class="nav-pill"><span class="icon" style="--i:url('icons/material-people.svg')" aria-hidden="true"></span></span>
+          <span class="nav-label">About</span>
+        </a>
+      </nav>
+
+      <div class="appbar-actions">
+        <button class="icon-btn tonal" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Theme">
+          <span class="icon icon-sun" style="--i:url('icons/material-sun.svg')" aria-hidden="true"></span>
+          <span class="icon icon-moon" style="--i:url('icons/material-moon.svg')" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page" id="main" tabindex="-1">
+    <section class="hero">
+      <div class="hero-surface hero-split">
+        <div class="hero-deco" aria-hidden="true"><span class="deco deco-1"></span><span class="deco deco-2"></span><span class="deco deco-3"></span><span class="deco deco-4"></span></div>
+        <div class="hero-copy">
+          <div class="hero-status"><p>Open source · Offline-first</p></div>
+          <h1 class="hero-title">Your ledger, <span class="accent">native</span>.</h1>
+          <p class="hero-lead">ezBookkeeping Native is an Android client for ezBookkeeping, built in Material 3 Expressive. Use it with any 2.x server, or keep a fully serverless ledger on your phone.</p>
+          <div class="hero-actions">
+            <a class="btn btn-filled has-icon" href="get-started.html"><span class="icon" style="--i:url('icons/material-download.svg')" aria-hidden="true"></span>Get started</a>
+            <a class="btn btn-tonal has-icon" href="features.html"><span class="icon" style="--i:url('icons/material-spark.svg')" aria-hidden="true"></span>See features</a>
+          </div>
+          <p class="hero-meta">Android 8.0+ · Apache-2.0 · No telemetry · Latest v<span data-release-version>1.0.0</span></p>
+        </div>
+        <figure class="hero-shot">
+          <img src="assets/hero-stats.png?v=1092" alt="Statistics screen from the app: December expenses donut and category breakdown" width="1080" height="1458" loading="lazy" />
+        </figure>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="section-title"><span class="sec-no">01</span>The short version</h2>
+      <div class="feature-grid feature-grid-lg">
+        <article class="feature-card">
+          <span class="feature-shape shape-cookie tone-primary" aria-hidden="true"><span class="icon" style="--i:url('icons/material-cloud.svg')" aria-hidden="true"></span></span>
+          <h3 class="feature-title">Offline-first</h3>
+          <p class="feature-desc">Months and accounts come from a local Room mirror, and queued writes push on reconnect, with a conflict review sheet when the server row changed.</p>
+        </article>
+        <article class="feature-card">
+          <span class="feature-shape shape-clover tone-secondary" aria-hidden="true"><span class="icon" style="--i:url('icons/material-server.svg')" aria-hidden="true"></span></span>
+          <h3 class="feature-title">Server or serverless</h3>
+          <p class="feature-desc">Connect to any ezBookkeeping 2.x server, or create a local ledger that lives entirely on your phone, no server required.</p>
+        </article>
+        <article class="feature-card">
+          <span class="feature-shape shape-sunny tone-tertiary" aria-hidden="true"><span class="icon" style="--i:url('icons/material-palette.svg')" aria-hidden="true"></span></span>
+          <h3 class="feature-title">Material 3 Expressive</h3>
+          <p class="feature-desc">Dynamic colour or nine hand-checked seed palettes, frosted headers, expressive motion with a real Effects / Reduce-motion toggle.</p>
+        </article>
+        <article class="feature-card">
+          <span class="feature-shape shape-sunny tone-primary" aria-hidden="true"><span class="icon" style="--i:url('icons/material-lock.svg')" aria-hidden="true"></span></span>
+          <h3 class="feature-title">Private by design</h3>
+          <p class="feature-desc">No analytics, no telemetry. Biometric lock, privacy masking on every money surface, encrypted token storage, and network access only to the server you enter.</p>
+        </article>
+      </div>
+      <p class="more"><a class="btn btn-outlined has-icon" href="features.html">All features<span class="icon" style="--i:url('icons/material-north_east.svg')" aria-hidden="true"></span></a></p>
+    </section>
+
+    <section>
+      <h2 class="section-title"><span class="sec-no">02</span>On the phone</h2>
+      <div class="gallery-grid">
+        <button class="gallery-item" type="button" data-src="assets/screenshots/overview.png?v=1092" data-alt="Overview screen showing net assets and recent transactions" data-title="Overview" data-desc="Net assets and recent transactions">
+          <img src="assets/screenshots/overview.png?v=1092" alt="Overview screen showing net assets and recent transactions" loading="lazy" />
+          <span class="gallery-label">Overview</span>
+        </button>
+        <button class="gallery-item" type="button" data-src="assets/screenshots/details.png?v=1092" data-alt="Details screen showing day-grouped transactions" data-title="Details" data-desc="Day-grouped transactions with search and filters">
+          <img src="assets/screenshots/details.png?v=1092" alt="Details screen showing day-grouped transactions" loading="lazy" />
+          <span class="gallery-label">Details</span>
+        </button>
+        <button class="gallery-item" type="button" data-src="assets/screenshots/statistics.png?v=1092" data-alt="Statistics screen showing expense breakdown" data-title="Statistics" data-desc="Month and range breakdowns by category">
+          <img src="assets/screenshots/statistics.png?v=1092" alt="Statistics screen showing expense breakdown" loading="lazy" />
+          <span class="gallery-label">Statistics</span>
+        </button>
+        <button class="gallery-item" type="button" data-src="assets/screenshots/add.png?v=1092" data-alt="Add transaction sheet" data-title="Quick add" data-desc="Amount, account, category, photos and tags in one sheet">
+          <img src="assets/screenshots/add.png?v=1092" alt="Add transaction sheet" loading="lazy" />
+          <span class="gallery-label">Quick add</span>
+        </button>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="section-title"><span class="sec-no">03</span>Two ways to keep a ledger</h2>
+      <div class="path-grid">
+        <a class="path-card tone-primary path-link" href="get-started.html#server">
+          <div class="path-head">
+            <span class="path-shape shape-cookie" aria-hidden="true"><span class="icon" style="--i:url('icons/material-server.svg')" aria-hidden="true"></span></span>
+            <div><span class="path-kind">Server mode</span><h3 class="path-title">Use your own server</h3></div>
+          </div>
+          <p class="path-desc">Sync with your self-hosted ezBookkeeping 2.x instance and the web UI, with an offline mirror and write queue.</p>
+        </a>
+        <a class="path-card tone-tertiary path-link" href="get-started.html#serverless">
+          <div class="path-head">
+            <span class="path-shape shape-flower" aria-hidden="true"><span class="icon" style="--i:url('icons/material-phone.svg')" aria-hidden="true"></span></span>
+            <div><span class="path-kind">Serverless mode</span><h3 class="path-title">No server, just the phone</h3></div>
+          </div>
+          <p class="path-desc">A local ledger with full balances that lives entirely on the device, backed up to an encrypted file.</p>
+        </a>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="cta-surface">
+        <div>
+          <h2 class="cta-title">Questions first?</h2>
+          <p class="cta-lead">Servers, data, updates and licensing are answered on the FAQ page.</p>
+        </div>
+        <a class="btn btn-filled btn-m has-icon" href="faq.html"><span class="icon" style="--i:url('icons/material-book.svg')" aria-hidden="true"></span>Read the FAQ</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="chip" href="https://github.com/osamaxz0/ezbook-native/blob/main/LICENSE" target="_blank" rel="noopener"><span class="icon" style="--i:url('icons/material-shield.svg')" aria-hidden="true"></span>Apache-2.0</a>
+      <a class="chip" href="https://github.com/osamaxz0/ezbook-native" target="_blank" rel="noopener"><span class="icon" style="--i:url('icons/tabler-brand-github.svg')" aria-hidden="true"></span>Source</a>
+      <a class="chip" data-release-link href="https://github.com/osamaxz0/ezbook-native/releases" target="_blank" rel="noopener"><span class="icon" style="--i:url('icons/material-download.svg')" aria-hidden="true"></span>Releases</a>
+      <a class="chip" href="about.html"><span class="icon" style="--i:url('icons/material-people.svg')" aria-hidden="true"></span>About</a>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox">
+    <div class="lightbox-body">
+      <button class="icon-btn lightbox-close" type="button" data-close aria-label="Close"><span class="icon" style="--i:url('icons/material-close.svg')" aria-hidden="true"></span></button>
+      <div class="lightbox-img"><img src="" alt="" /></div>
+      <div class="lightbox-info">
+        <div class="lightbox-title"></div>
+        <div class="lightbox-desc"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="m3e-scrollbar" class="m3e-scrollbar" role="scrollbar" aria-label="Page scroll" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+    <svg id="m3e-scroll-svg" aria-hidden="true" viewBox="0 0 22 100">
+      <line id="m3e-scroll-track" x1="11" x2="11" y1="10" y2="92"></line>
+      <circle id="m3e-scroll-stop" r="2.5" cx="11" cy="94"></circle>
+      <path id="m3e-scroll-wave" d="M11 6 L11 8"></path>
+    </svg>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

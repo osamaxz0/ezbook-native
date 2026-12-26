@@ -1,0 +1,467 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "c6ae94828b562ee13d96ac67918a1fd5",
+    "entities": [
+      {
+        "tableName": "tx",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `id` INTEGER NOT NULL, `ym` TEXT NOT NULL, `type` INTEGER NOT NULL, `time` INTEGER NOT NULL, `timeSequenceId` INTEGER NOT NULL, `utcOffset` INTEGER NOT NULL, `sourceAmount` INTEGER NOT NULL, `destinationAmount` INTEGER, `categoryId` INTEGER, `categoryName` TEXT, `categoryColor` TEXT, `categoryIconId` TEXT, `categoryIconType` INTEGER NOT NULL, `accountName` TEXT, `accountColor` TEXT, `accountIconId` TEXT, `accountIconType` INTEGER NOT NULL, `destinationAccountName` TEXT, `destinationAccountColor` TEXT, `destinationAccountIconId` TEXT, `destinationAccountIconType` INTEGER NOT NULL, `sourceAccountId` INTEGER, `destinationAccountId` INTEGER, `sourceCurrency` TEXT, `destinationCurrency` TEXT, `comment` TEXT NOT NULL, `editable` INTEGER NOT NULL, `latitude` REAL, `longitude` REAL, PRIMARY KEY(`scope`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ym",
+            "columnName": "ym",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "time",
+            "columnName": "time",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timeSequenceId",
+            "columnName": "timeSequenceId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "utcOffset",
+            "columnName": "utcOffset",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceAmount",
+            "columnName": "sourceAmount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "destinationAmount",
+            "columnName": "destinationAmount",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "categoryId",
+            "columnName": "categoryId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "categoryName",
+            "columnName": "categoryName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "categoryColor",
+            "columnName": "categoryColor",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "categoryIconId",
+            "columnName": "categoryIconId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "categoryIconType",
+            "columnName": "categoryIconType",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accountName",
+            "columnName": "accountName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "accountColor",
+            "columnName": "accountColor",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "accountIconId",
+            "columnName": "accountIconId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "accountIconType",
+            "columnName": "accountIconType",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "destinationAccountName",
+            "columnName": "destinationAccountName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "destinationAccountColor",
+            "columnName": "destinationAccountColor",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "destinationAccountIconId",
+            "columnName": "destinationAccountIconId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "destinationAccountIconType",
+            "columnName": "destinationAccountIconType",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceAccountId",
+            "columnName": "sourceAccountId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "destinationAccountId",
+            "columnName": "destinationAccountId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sourceCurrency",
+            "columnName": "sourceCurrency",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "destinationCurrency",
+            "columnName": "destinationCurrency",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "comment",
+            "columnName": "comment",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "editable",
+            "columnName": "editable",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "latitude",
+            "columnName": "latitude",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "longitude",
+            "columnName": "longitude",
+            "affinity": "REAL"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "scope",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_tx_scope_ym_time_timeSequenceId",
+            "unique": false,
+            "columnNames": [
+              "scope",
+              "ym",
+              "time",
+              "timeSequenceId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tx_scope_ym_time_timeSequenceId` ON `${TABLE_NAME}` (`scope`, `ym`, `time`, `timeSequenceId`)"
+          },
+          {
+            "name": "index_tx_scope_time_timeSequenceId",
+            "unique": false,
+            "columnNames": [
+              "scope",
+              "time",
+              "timeSequenceId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tx_scope_time_timeSequenceId` ON `${TABLE_NAME}` (`scope`, `time`, `timeSequenceId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "tx_tag",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `txId` INTEGER NOT NULL, `tagId` INTEGER NOT NULL, `name` TEXT NOT NULL, `hidden` INTEGER NOT NULL, PRIMARY KEY(`scope`, `txId`, `tagId`))",
+        "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "txId",
+            "columnName": "txId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tagId",
+            "columnName": "tagId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hidden",
+            "columnName": "hidden",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "scope",
+            "txId",
+            "tagId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_tx_tag_scope_txId",
+            "unique": false,
+            "columnNames": [
+              "scope",
+              "txId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tx_tag_scope_txId` ON `${TABLE_NAME}` (`scope`, `txId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "tx_picture",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `txId` INTEGER NOT NULL, `pictureId` INTEGER NOT NULL, `originalUrl` TEXT NOT NULL, PRIMARY KEY(`scope`, `txId`, `pictureId`))",
+        "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "txId",
+            "columnName": "txId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pictureId",
+            "columnName": "pictureId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "originalUrl",
+            "columnName": "originalUrl",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "scope",
+            "txId",
+            "pictureId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_tx_picture_scope_txId",
+            "unique": false,
+            "columnNames": [
+              "scope",
+              "txId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_tx_picture_scope_txId` ON `${TABLE_NAME}` (`scope`, `txId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "account",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `id` INTEGER NOT NULL, `ord` INTEGER NOT NULL, `name` TEXT NOT NULL, `currency` TEXT NOT NULL, `balanceMinor` INTEGER NOT NULL, `initialBalanceMinor` INTEGER NOT NULL, `isAsset` INTEGER NOT NULL, `isLiability` INTEGER NOT NULL, `hidden` INTEGER NOT NULL, `parentName` TEXT, `parentId` INTEGER, `category` INTEGER NOT NULL, `comment` TEXT, `type` INTEGER NOT NULL, `color` TEXT, `iconId` TEXT, `iconType` INTEGER NOT NULL, PRIMARY KEY(`scope`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ord",
+            "columnName": "ord",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "balanceMinor",
+            "columnName": "balanceMinor",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "initialBalanceMinor",
+            "columnName": "initialBalanceMinor",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isAsset",
+            "columnName": "isAsset",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isLiability",
+            "columnName": "isLiability",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hidden",
+            "columnName": "hidden",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "parentName",
+            "columnName": "parentName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "parentId",
+            "columnName": "parentId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "comment",
+            "columnName": "comment",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "color",
+            "columnName": "color",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "iconId",
+            "columnName": "iconId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "iconType",
+            "columnName": "iconType",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "scope",
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "meta",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scope` TEXT NOT NULL, `key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`scope`, `key`))",
+        "fields": [
+          {
+            "fieldPath": "scope",
+            "columnName": "scope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "scope",
+            "key"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c6ae94828b562ee13d96ac67918a1fd5')"
+    ]
+  }
+}
