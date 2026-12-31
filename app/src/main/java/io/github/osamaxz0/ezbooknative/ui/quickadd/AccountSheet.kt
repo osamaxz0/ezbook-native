@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import io.github.osamaxz0.ezbooknative.ui.icons.UnfoldMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,6 +43,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,6 +89,76 @@ import io.github.osamaxz0.ezbooknative.ui.components.rememberPanelFocus
 enum class AccountSlot { Source, Destination }
 
 /**
+ * Read-only outlined field that ellipsizes a long single-line value instead of
+ * clipping it. Material3's OutlinedTextField hard-clips its inner text, so
+ * this mirrors its BasicTextField + DecorationBox body with a Text in the
+ * input slot.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EllipsizedOutlinedField(
+    value: String,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val colors = OutlinedTextFieldDefaults.colors()
+    val textStyle = LocalTextStyle.current.copy(
+        color = colors.textColor(enabled = true, isError = false, focused = false),
+    )
+    val labelTopPad = with(LocalDensity.current) {
+        MaterialTheme.typography.bodySmall.lineHeight.toDp() / 2
+    }
+    BasicTextField(
+        value = value,
+        onValueChange = {},
+        modifier = modifier
+            .padding(top = labelTopPad)
+            .defaultMinSize(
+                minWidth = OutlinedTextFieldDefaults.MinWidth,
+                minHeight = OutlinedTextFieldDefaults.MinHeight,
+            ),
+        enabled = true,
+        readOnly = true,
+        textStyle = textStyle,
+        interactionSource = interactionSource,
+        singleLine = true,
+        decorationBox = { _ ->
+            OutlinedTextFieldDefaults.DecorationBox(
+                value = value,
+                innerTextField = {
+                    Text(
+                        text = value,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = textStyle,
+                    )
+                },
+                enabled = true,
+                singleLine = true,
+                visualTransformation = VisualTransformation.None,
+                interactionSource = interactionSource,
+                label = label,
+                leadingIcon = leadingIcon,
+                trailingIcon = trailingIcon,
+                colors = colors,
+                container = {
+                    OutlinedTextFieldDefaults.Container(
+                        enabled = true,
+                        isError = false,
+                        interactionSource = interactionSource,
+                        colors = colors,
+                        shape = MaterialTheme.shapes.large,
+                    )
+                },
+            )
+        },
+    )
+}
+
+/**
  * Account field — the same read-only [OutlinedTextField] + transparent tap
  * catcher as [CategoryField], so the two rows of the form line up exactly.
  */
@@ -93,10 +171,8 @@ fun AccountField(
 ) {
     val item = accounts.firstOrNull { it.id == selected }
     Box(Modifier.fillMaxWidth()) {
-        OutlinedTextField(
+        EllipsizedOutlinedField(
             value = item?.name ?: "",
-            onValueChange = {},
-            readOnly = true,
             label = { Text(label) },
             leadingIcon = if (item != null) {
                 {
@@ -110,8 +186,6 @@ fun AccountField(
                 }
             } else null,
             trailingIcon = { Icon(Icons.Rounded.UnfoldMore, contentDescription = null) },
-            singleLine = true,
-            shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth().clearAndSetSemantics { },
         )
         Box(
@@ -248,6 +322,13 @@ fun AccountPicker(
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             modifier = Modifier.weight(1f),
                         )
+                        // Always available (not only on the empty list): a
+                        // populated list can be just as out of date.
+                        if (onRefresh != null) {
+                            IconButton(onClick = onRefresh) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh accounts")
+                            }
+                        }
                         IconButton(onClick = { close() }) {
                             Icon(Icons.Rounded.Close, contentDescription = "Close")
                         }

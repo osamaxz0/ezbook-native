@@ -1280,7 +1280,12 @@ fun TxRow(
 }
 
 @Composable
-fun AccountRow(account: Account, onClick: (() -> Unit)? = null) {
+fun AccountRow(
+    account: Account,
+    onClick: (() -> Unit)? = null,
+    /** Optional end slot after the balance (the reorder grip). */
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val serverColor = remember(account.color) { parseServerColor(account.color) }
     val content: @Composable () -> Unit = {
         Row(
@@ -1336,6 +1341,7 @@ fun AccountRow(account: Account, onClick: (() -> Unit)? = null) {
                 color = if (account.isLiability) ezExtra.expense else MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleSmall,
             )
+            trailing?.invoke()
         }
     }
     if (onClick != null) {

@@ -47,6 +47,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,7 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -76,6 +80,27 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import io.github.osamaxz0.ezbooknative.ui.components.NoticeBannerHost
+import io.github.osamaxz0.ezbooknative.ui.components.NoticeInfo
+import io.github.osamaxz0.ezbooknative.ui.ezFeedback
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
 import io.github.osamaxz0.ezbooknative.R
 import io.github.osamaxz0.ezbooknative.core.openUrl
 import io.github.osamaxz0.ezbooknative.ui.components.CookieAvatar
@@ -134,7 +159,51 @@ internal fun CreditsScreen(version: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val linkColor = MaterialTheme.colorScheme.primary
     var pendingLink by remember { mutableStateOf<CreditLink?>(null) }
+    // Easter egg (0.112.0): taps 1-4 fire small bursts, tap 5 fills the whole
+    // screen with confetti and an in-app "Happy New Year" banner, then the
+    // next tap starts the logo's tilting/glancing and "hmph" banner.
+    var notice by remember { mutableStateOf<NoticeInfo?>(null) }
+    val motionAllowed = rememberMotionAllowed()
+    // New Year burst across the whole header card (tap 1-4 on the logo).
+    val burstScope = rememberCoroutineScope()
+    val burst = remember { Animatable(1f) }
+    var sparks by remember { mutableStateOf<List<Spark>>(emptyList()) }
+    var burstStrength by remember { mutableFloatStateOf(0.5f) }
+    // Full-screen major confetti on the celebration tap.
+    val confetti = remember { Animatable(1f) }
+    var confettiPieces by remember { mutableStateOf<List<ConfettiPiece>>(emptyList()) }
+    fun celebrate() {
+        notice = NoticeInfo(
+            title = "Happy New Year",
+            detail = "",
+            positive = true,
+            durationMs = 3000L,
+            icon = Icons.Rounded.Favorite,
+        )
+        if (!motionAllowed) return
+        confettiPieces = List(180) {
+            val round = Random.nextFloat() < 0.28f
+            val sizeDp = 5f + Random.nextFloat() * 5f
+            ConfettiPiece(
+                angle = Random.nextFloat() * 6.2831855f,
+                speed = 0.22f + Random.nextFloat() * 0.78f,
+                color = CONFETTI_COLORS[Random.nextInt(CONFETTI_COLORS.size)],
+                widthDp = sizeDp,
+                heightDp = if (round) sizeDp else 3f + Random.nextFloat() * 4.5f,
+                spin = -540f + Random.nextFloat() * 1080f,
+                startRotation = Random.nextFloat() * 360f,
+                swayTurns = 1.6f + Random.nextFloat() * 1.8f,
+                phase = Random.nextFloat() * 6.2831855f,
+                round = round,
+            )
+        }
+        burstScope.launch {
+            confetti.snapTo(0f)
+            confetti.animateTo(1f, tween(2600, easing = LinearEasing))
+        }
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier
@@ -148,6 +217,7 @@ internal fun CreditsScreen(version: String, onBack: () -> Unit) {
                 }
                 Text("Credits", style = MaterialTheme.typography.headlineSmallEmphasized)
             }
+            NoticeBannerHost(info = notice, onDismiss = { notice = null }, modifier = Modifier.padding(horizontal = 20.dp))
             Column(
                 Modifier
                     .fillMaxSize()
@@ -157,11 +227,29 @@ internal fun CreditsScreen(version: String, onBack: () -> Unit) {
             ) {
                 // ── header ──────────────────────────────────────────────
                 EzCard {
+                    Box {
                     Column(
                         Modifier.fillMaxWidth().padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        AppLogoBadge()
+                        AppLogoBadge(
+                            onBurst = { n ->
+                                sparks = List(14 + 6 * n) {
+                                    Spark(
+                                        angle = Random.nextFloat() * 6.2831855f,
+                                        speed = 0.45f + Random.nextFloat() * 0.55f,
+                                        color = SPARK_COLORS[Random.nextInt(SPARK_COLORS.size)],
+                                        radiusDp = 1.8f + Random.nextFloat() * 1.8f,
+                                    )
+                                }
+                                burstStrength = (0.45f + 0.15f * n).coerceAtMost(1f)
+                                burstScope.launch {
+                                    burst.snapTo(0f)
+                                    burst.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+                                }
+                            },
+                            onCelebrate = { celebrate() },
+                            onHmph = { line -> notice = NoticeInfo(title = line, detail = "", positive = false, durationMs = 1800L, icon = Icons.Rounded.Favorite) })
                         Spacer(Modifier.height(12.dp))
                         Text("ezBookkeeping Native", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(4.dp))
@@ -183,6 +271,24 @@ internal fun CreditsScreen(version: String, onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             textAlign = TextAlign.Center,
                         )
+                    }
+                    if (burst.value < 1f) {
+                        Canvas(Modifier.matchParentSize()) {
+                            val t = burst.value
+                            val eased = 1f - (1f - t) * (1f - t)
+                            // Fired from the logo (top centre) across the whole card.
+                            val origin = Offset(size.width / 2f, 20.dp.toPx() + 38.dp.toPx())
+                            val reach = size.width * 0.5f * burstStrength
+                            sparks.forEach { sp ->
+                                val dist = reach * sp.speed * eased
+                                drawCircle(
+                                    color = sp.color.copy(alpha = (1f - t).coerceIn(0f, 1f)),
+                                    radius = sp.radiusDp.dp.toPx() * (1f - 0.5f * t),
+                                    center = origin + Offset(cos(sp.angle) * dist, sin(sp.angle) * dist),
+                                )
+                            }
+                        }
+                    }
                     }
                 }
 
@@ -302,6 +408,12 @@ internal fun CreditsScreen(version: String, onBack: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
         }
+        if (confetti.value < 1f && confettiPieces.isNotEmpty()) {
+            Canvas(Modifier.matchParentSize()) {
+                drawConfetti(progress = confetti.value, pieces = confettiPieces)
+            }
+        }
+        }
     }
 
     pendingLink?.let { link ->
@@ -399,18 +511,194 @@ private fun linkedText(
  * the same Play-style outline as [CookieAvatar], plain circle instead of a
  * cookie. The ring never touches the art.
  */
+private class Spark(val angle: Float, val speed: Float, val color: Color, val radiusDp: Float)
+
+/** One full-screen confetti piece for the New Year celebration tap. */
+private class ConfettiPiece(
+    val angle: Float,
+    val speed: Float,
+    val color: Color,
+    val widthDp: Float,
+    val heightDp: Float,
+    val spin: Float,
+    val startRotation: Float,
+    val swayTurns: Float,
+    val phase: Float,
+    val round: Boolean,
+)
+
+/** Spam lines after the celebration tap, one per tap: starts at "Hmph.", then loops from the second line. */
+private val HMPH_LINES = listOf(
+    "Hmph.",
+    "Hmph. Stop that.",
+    "It's not like I like being tapped.",
+    "D-don't get the wrong idea!",
+    "...Idiot.",
+    "Hmph!!",
+    "I'm not blushing. It's the screen brightness.",
+    "Fine. Tap all you want. See if I care.",
+)
+
+private val SPARK_COLORS = listOf(
+    Color(0xFFFFD54F), Color(0xFFFF8A65), Color(0xFF4FC3F7), Color(0xFFBA68C8), Color(0xFF81C784),
+)
+
+private val CONFETTI_COLORS = listOf(
+    Color(0xFFFFD54F), Color(0xFFFF8A65), Color(0xFF4FC3F7), Color(0xFFBA68C8),
+    Color(0xFF81C784), Color(0xFFFF6F91), Color(0xFFFFB74D), Color(0xFFB39DDB),
+)
+
+/** Draws the major New Year confetti burst across the entire screen. */
+private fun DrawScope.drawConfetti(progress: Float, pieces: List<ConfettiPiece>) {
+    if (progress <= 0f || progress >= 1f) return
+    val t = progress
+    val eased = 1f - (1f - t) * (1f - t)
+    val origin = Offset(size.width / 2f, size.height * 0.42f)
+    val alpha = when {
+        t < 0.06f -> t / 0.06f
+        t > 0.72f -> ((1f - t) / 0.28f).coerceIn(0f, 1f)
+        else -> 1f
+    }
+    pieces.forEach { p ->
+        val dx = cos(p.angle)
+        val dy = sin(p.angle)
+        val edgeX = when {
+            dx > 0.0001f -> (size.width - origin.x) / dx
+            dx < -0.0001f -> -origin.x / dx
+            else -> Float.MAX_VALUE
+        }
+        val edgeY = when {
+            dy > 0.0001f -> (size.height - origin.y) / dy
+            dy < -0.0001f -> -origin.y / dy
+            else -> Float.MAX_VALUE
+        }
+        val reach = min(edgeX, edgeY) * 1.08f
+        val dist = reach * p.speed * eased
+        val sway = sin(t * p.swayTurns * 6.2831855f + p.phase)
+        val x = origin.x + dx * dist + sway * size.width * 0.018f
+        val y = origin.y + dy * dist + size.height * 0.24f * t * t + sway * size.height * 0.008f
+        val w = p.widthDp.dp.toPx()
+        val h = p.heightDp.dp.toPx()
+        if (x < -w * 2f || x > size.width + w * 2f || y < -h * 2f || y > size.height + h * 2f) {
+            return@forEach
+        }
+        val color = p.color.copy(alpha = (alpha * (0.78f + 0.22f * p.speed)).coerceIn(0f, 1f))
+        if (p.round) {
+            drawCircle(color, radius = w * 0.5f, center = Offset(x, y))
+        } else {
+            rotate(degrees = p.startRotation + p.spin * t, pivot = Offset(x, y)) {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(x - w / 2f, y - h / 2f),
+                    size = Size(w, h),
+                    cornerRadius = CornerRadius(min(w, h) * 0.28f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Easter egg (0.112.0): taps 1-4 squish the badge and fire a small New Year
+ * burst that grows with each tap; tap 5 triggers the full-screen confetti and
+ * in-app banner via [onCelebrate]; the next tap starts the tilt/glance with a sweat
+ * drop sliding down (tsundere) plus the first [onHmph] line. Further taps keep
+ * the hmph running and bounce the tilt back to upright. Effects only;
+ * reduce-motion keeps the haptic and banner but skips the animations.
+ */
 @Composable
-private fun AppLogoBadge() {
+private fun AppLogoBadge(
+    onBurst: (Int) -> Unit = {},
+    onCelebrate: () -> Unit = {},
+    onHmph: (String) -> Unit = {},
+) {
     val ring = MaterialTheme.colorScheme.primary
+    val motionAllowed = rememberMotionAllowed()
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var taps by remember { mutableIntStateOf(0) }
+    val squish = remember { Animatable(1f) }
+    val tilt = remember { Animatable(0f) }
+    val glance = remember { Animatable(0f) }
+    val drop = remember { Animatable(0f) }
+    var dropVisible by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+
+    fun onTap() {
+        taps++
+        val n = taps
+        if (n < 5) {
+            haptics.ezFeedback(HapticFeedbackType.TextHandleMove)
+            if (!motionAllowed) return
+            scope.launch {
+                onBurst(n)
+                squish.snapTo(1f)
+                squish.animateTo(0.86f - 0.02f * n, tween(70))
+                squish.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 420f))
+            }
+        } else if (n == 5) {
+            // The celebration comes first: big full-screen confetti + banner,
+            // still no tilt or hmph until the next press.
+            haptics.ezFeedback(HapticFeedbackType.LongPress)
+            onCelebrate()
+        } else {
+            val extra = n - 6
+            if (extra == 0 || extra % 2 == 0) {
+                haptics.ezFeedback(HapticFeedbackType.LongPress)
+            } else {
+                haptics.ezFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            onHmph(
+                if (extra < HMPH_LINES.size) HMPH_LINES[extra]
+                else HMPH_LINES[1 + (extra - HMPH_LINES.size) % (HMPH_LINES.size - 1)],
+            )
+            if (!motionAllowed) return
+            // Tilt-and-glance starts on the tap after the celebration, then
+            // again every second tap.
+            if (extra % 2 == 0 && !playing) {
+                scope.launch {
+                    playing = true
+                    dropVisible = true
+                    launch { tilt.animateTo(if (extra % 4 == 0 && extra > 0) -12f else 12f, spring(dampingRatio = 0.5f, stiffness = 300f)) }
+                    launch { glance.animateTo(if (extra % 4 == 0 && extra > 0) -1f else 1f, tween(260, easing = FastOutSlowInEasing)) }
+                    launch {
+                        drop.snapTo(0f)
+                        drop.animateTo(1f, tween(1500, easing = FastOutSlowInEasing))
+                    }
+                    delay(1900)
+                    // Low damping on the way home gives the tilt a springy
+                    // overshoot and a couple of small bounces.
+                    launch { tilt.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 380f)) }
+                    glance.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
+                    dropVisible = false
+                    playing = false
+                }
+            } else if (!playing) {
+                scope.launch {
+                    tilt.animateTo(8f, tween(90))
+                    tilt.animateTo(-5f, tween(110))
+                    tilt.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 380f))
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .size(76.dp)
-            .semantics { contentDescription = "ezBookkeeping Native app logo" },
+            .semantics { contentDescription = "ezBookkeeping Native app logo" }
+            .pointerInput(Unit) { detectTapGestures { onTap() } },
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
                 .size(72.dp)
+                .graphicsLayer {
+                    scaleX = squish.value
+                    scaleY = squish.value
+                    rotationZ = tilt.value
+                    translationX = glance.value * 4.dp.toPx()
+                }
                 .drawBehind {
                     drawCircle(
                         color = ring,
@@ -443,7 +731,32 @@ private fun AppLogoBadge() {
                 )
             }
         }
+        if (dropVisible) {
+            Canvas(Modifier.size(72.dp).graphicsLayer { rotationZ = tilt.value; translationX = glance.value * 4.dp.toPx() }) {
+                drawSweatDrop(progress = drop.value)
+            }
+        }
     }
+}
+
+/** A nervous anime sweat drop near the temple, sliding down as [progress] runs 0..1. */
+private fun DrawScope.drawSweatDrop(progress: Float) {
+    val fadeIn = (progress / 0.15f).coerceIn(0f, 1f)
+    val fadeOut = ((1f - progress) / 0.25f).coerceIn(0f, 1f)
+    val alpha = minOf(fadeIn, fadeOut)
+    val r = 3.6.dp.toPx()
+    val cx = size.width * 0.80f
+    val cy = size.height * 0.20f + progress * 14.dp.toPx()
+    val path = Path().apply {
+        moveTo(cx, cy - r * 2.3f)
+        lineTo(cx - r * 0.9f, cy - r * 0.4f)
+        lineTo(cx + r * 0.9f, cy - r * 0.4f)
+        close()
+    }
+    val color = Color(0xFF6EC6FF).copy(alpha = alpha)
+    drawPath(path, color)
+    drawCircle(color, radius = r, center = Offset(cx, cy))
+    drawCircle(Color.White.copy(alpha = 0.55f * alpha), radius = r * 0.3f, center = Offset(cx - r * 0.3f, cy - r * 0.25f))
 }
 
 /**

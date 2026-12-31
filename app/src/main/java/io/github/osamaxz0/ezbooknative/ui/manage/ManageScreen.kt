@@ -329,9 +329,19 @@ internal object CategoryCache {
         }
     }
 
+    /**
+     * Mirror-meta key of the flattened picker cache for a **server** category
+     * type (1 income / 2 expense / 3 transfer). That cache is keyed by
+     * *transaction* type (2 income / 3 expense / 4 transfer), so reading
+     * `cats_<serverType>` directly shifts every tab by one: Income found
+     * nothing, Expense showed the Income list, Transfer showed Expense.
+     */
+    internal fun flatMetaKey(serverType: Int): String =
+        "cats_${LedgerRepo.txTypeForServerCatType(serverType)}"
+
     private fun reconstructCats(mirror: LedgerMirror, scopeKey: String, type: Int): List<CatRow>? =
         runCatching {
-            val raw = mirror.getMeta(scopeKey, "cats_$type") ?: return@runCatching null
+            val raw = mirror.getMeta(scopeKey, flatMetaKey(type)) ?: return@runCatching null
             val arr = JSONArray(raw)
             val items = List(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
@@ -511,6 +521,10 @@ internal fun ManageScreen(
     pad: PaddingValues = PaddingValues(0.dp),
     insetStatusBar: Boolean = true,
     titleFocusRequester: FocusRequester? = null,
+    /** Bumped by the host (nav-bar tap) to ask this screen to leave; the discard confirmation still applies. */
+    leaveRequest: Int = 0,
+    /** The user chose "Keep editing" after a host-requested leave. */
+    onLeaveCancelled: () -> Unit = {},
 ) {
     // Local (serverless) scope: every mutation below branches to the repo's
     // local CRUD and the load path never touches the network.
@@ -570,6 +584,8 @@ internal fun ManageScreen(
         // 0.109.2: tell every LedgerRepo instance (AppRoot's and QuickAdd's own
         // copy) that category/tag configuration changed, so pickers drop their
         // caches and the open Add sheet reloads instead of showing the old list.
+        // The persisted picker cache is deliberately kept for offline saves;
+        // online edits resync it from the server in AppRoot/QuickAdd.
         io.github.osamaxz0.ezbooknative.core.LedgerBus.bumpConfig()
     }
 
@@ -646,6 +662,22 @@ internal fun ManageScreen(
 
     val orderDirty = orderOverrides.isNotEmpty() && dirtyOrderGroups().isNotEmpty()
 
+    // Leaving with an unsaved display order asks first, like the Add sheet's
+    // discard confirmation (Back, the header arrow and a host nav-bar tap all
+    // route through requestLeave). Category/tag edits save on their own sheet,
+    // so the display order is the only unsaved state this screen holds.
+    var discardConfirmOpen by remember { mutableStateOf(false) }
+    fun requestLeave() {
+        if (orderDirty) discardConfirmOpen = true else onDismiss()
+    }
+    var seenLeaveRequest by remember { mutableIntStateOf(leaveRequest) }
+    LaunchedEffect(leaveRequest) {
+        if (leaveRequest != seenLeaveRequest) {
+            seenLeaveRequest = leaveRequest
+            requestLeave()
+        }
+    }
+
     // Primary drag state (long-press the grip, drag past a neighbour's centre).
     var dragId by remember { mutableStateOf<Long?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
@@ -711,7 +743,7 @@ internal fun ManageScreen(
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onDismiss) {
+                    IconButton(onClick = { requestLeave() }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                     Text(
@@ -1034,7 +1066,30 @@ internal fun ManageScreen(
         }
     }
 
-    BackHandler(enabled = true) { onDismiss() }
+    if (discardConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = {
+                discardConfirmOpen = false
+                onLeaveCancelled()
+            },
+            title = { Text("Discard changes?") },
+            text = { Text("The new display order hasn't been saved. Discard it?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    discardConfirmOpen = false
+                    onDismiss()
+                }) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    discardConfirmOpen = false
+                    onLeaveCancelled()
+                }) { Text("Keep editing") }
+            },
+        )
+    }
+
+    BackHandler(enabled = !discardConfirmOpen) { requestLeave() }
 }
 
 private data class EditingCat(
@@ -1306,7 +1361,7 @@ private fun ColorDot(hex: String?, size: androidx.compose.ui.unit.Dp = 22.dp) {
 
 /** Long-press-drag grip for display-order reordering (web UI parity). */
 @Composable
-private fun DragGrip(
+internal fun DragGrip(
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,

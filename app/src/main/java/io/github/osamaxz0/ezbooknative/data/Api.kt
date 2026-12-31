@@ -284,6 +284,23 @@ class Api {
         call("POST", "/api/v1/accounts/delete.json", JSONObject().put("id", id.toString()))
     }
 
+    /**
+     * Persists the display order of an account sibling group (web UI parity:
+     * Save Display Order posts the reordered list). [newDisplayOrders] is
+     * (account id, displayOrder) per row.
+     */
+    fun accountMove(newDisplayOrders: List<Pair<Long, Int>>): Boolean {
+        val arr = JSONArray()
+        newDisplayOrders.forEach { (id, order) ->
+            arr.put(JSONObject().put("id", id.toString()).put("displayOrder", order))
+        }
+        return call(
+            "POST",
+            "/api/v1/accounts/move.json",
+            JSONObject().put("newDisplayOrders", arr),
+        ).optBoolean("result", false)
+    }
+
     // ── Category CRUD (F6) ───────────────────────────────────────────────────
 
     fun categoryAdd(body: JSONObject): JSONObject =

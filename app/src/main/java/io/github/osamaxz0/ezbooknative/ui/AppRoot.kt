@@ -130,7 +130,9 @@ import io.github.osamaxz0.ezbooknative.data.Account
 import io.github.osamaxz0.ezbooknative.data.LedgerRepo
 import io.github.osamaxz0.ezbooknative.data.PendingState
 import io.github.osamaxz0.ezbooknative.data.TokenStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.yield
@@ -385,6 +387,11 @@ fun AppRoot(
     val context = ctx
 
     val signed = remember { mutableStateOf(store.isSignedIn()) }
+    // A server-only backup restore from the wizard leaves a tokenless saved
+    // server and no session: leave the wizard for the bare sign-in screen
+    // (which explains the restored profile is signed out) instead of falling
+    // back to the wizard's first step.
+    var restoreNeedsSignIn by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(Tab.Overview) }
     val haptics = LocalHapticFeedback.current
 
@@ -616,6 +623,11 @@ fun AppRoot(
     }
     var showAccounts by remember { mutableStateOf(false) }
     var showManage by remember { mutableStateOf(false) }
+    // A nav-bar tap while Manage is open asks Manage to leave (it owns the
+    // discard confirmation for an unsaved display order); the tab is applied
+    // once Manage actually closes, and dropped if the user keeps editing.
+    var pendingTabAfterManage by remember { mutableStateOf<Tab?>(null) }
+    var manageLeaveRequest by remember { mutableIntStateOf(0) }
     // 0.100.15: anchor bounds for the Accounts/Manage grow-in (tapped control
     // and overlay surface, both in root coordinates) and the shared gate.
     var accountsAnchor by remember { mutableStateOf<Rect?>(null) }
@@ -680,6 +692,7 @@ fun AppRoot(
     // Offline honesty (0.90.20): reconnect refreshes the visible tab's data
     // (the resync trigger startup sync will reuse); going offline banners
     // immediately instead of after a request finally fails.
+    var configResyncNonce by remember { mutableIntStateOf(0) }
     DisposableEffect(repo) {
         NetState.onRestored = {
             // A reconnect clears the last failure before the reloaders read it
@@ -688,9 +701,18 @@ fun AppRoot(
             repo.clearLastError()
             repo.armReconnectReport()
             refresh++
+            configResyncNonce++
             repo.triggerSync()
         }
         onDispose { NetState.onRestored = null }
+    }
+    // Reconnect: resync the picker configuration lists (accounts, categories,
+    // tags) from the server alongside the month reload above.
+    LaunchedEffect(repo, configResyncNonce) {
+        if (configResyncNonce == 0) return@LaunchedEffect
+        if (signed.value && !store.isLocalActive() && NetState.validated) {
+            withContext(Dispatchers.IO) { repo.resyncConfigLists() }
+        }
     }
     // Background queue pushes report back through the one notice slot (0.92.21).
     LaunchedEffect(repo) {
@@ -712,6 +734,28 @@ fun AppRoot(
         if (LedgerBus.revision == 0) return@LaunchedEffect
         repo.invalidate()
         refresh++
+    }
+    // Online category/tag edits resync the picker lists from the server; the
+    // persisted cache is kept when offline so queued saves stay usable.
+    var seenConfigRevision by remember { mutableIntStateOf(LedgerBus.configRevision) }
+    LaunchedEffect(LedgerBus.configRevision) {
+        val rev = LedgerBus.configRevision
+        if (rev == seenConfigRevision) return@LaunchedEffect
+        seenConfigRevision = rev
+        if (signed.value && !store.isLocalActive() && NetState.validated) {
+            withContext(Dispatchers.IO) { repo.resyncCategoriesAndTags() }
+        }
+    }
+    // Same for account edits: refresh the account picker list from the server
+    // when online, keeping the mirror copy as the offline fallback.
+    var seenAccountsRevision by remember { mutableIntStateOf(LedgerBus.accountsRevision) }
+    LaunchedEffect(LedgerBus.accountsRevision) {
+        val rev = LedgerBus.accountsRevision
+        if (rev == seenAccountsRevision) return@LaunchedEffect
+        seenAccountsRevision = rev
+        if (signed.value && !store.isLocalActive() && NetState.validated) {
+            withContext(Dispatchers.IO) { repo.resyncAccounts() }
+        }
     }
     LaunchedEffect(NetState.validated) {
         // A local ledger never syncs, so going offline changes nothing for it.
@@ -736,7 +780,7 @@ fun AppRoot(
         // same LoginScreen stages. Returning users (profiles exist) keep
         // the bare login below, unchanged.
         val savedProfiles = store.loadProfiles()
-        if (isFirstRunWizard(signedIn = signed.value, profiles = savedProfiles)) {
+        if (!restoreNeedsSignIn && isFirstRunWizard(signedIn = signed.value, profiles = savedProfiles)) {
             SetupWizardScreen(
                 store = store,
                 themeMode = themeMode,
@@ -753,6 +797,7 @@ fun AppRoot(
                     guideVisible = true
                 },
                 onRestoredFromBackup = onSignedIn,
+                onRestoreNeedsSignIn = { restoreNeedsSignIn = true },
             )
         } else {
             LoginScreen(store, onSignedIn)
@@ -887,11 +932,22 @@ fun AppRoot(
     // 0.100.14: one adaptive rail width feeds the rail, the Scaffold start pad
     // and the banner offset so content tracks a large-font rail.
     val navRailWidth = navRailWidthFor(LocalDensity.current.fontScale)
-    val onSelectTab: (Tab) -> Unit = { dest ->
+    val applyTab: (Tab) -> Unit = { dest ->
         tab = dest
         if (dest != Tab.Details) detailsDrill = null
         showAccounts = false
         showAccountSheet = false
+    }
+    val onSelectTab: (Tab) -> Unit = { dest ->
+        if (showManage) {
+            // Manage is an overlay above the tabs: closing it (through its
+            // own discard confirmation) is part of switching tabs, otherwise
+            // it stays stacked over the destination.
+            pendingTabAfterManage = dest
+            manageLeaveRequest++
+        } else {
+            applyTab(dest)
+        }
     }
     val onAddTab: () -> Unit = {
         editId = null
@@ -1155,7 +1211,13 @@ fun AppRoot(
                             scopeKey = repo.scopeKey,
                             repo = repo,
                             pad = pad,
-                            onDismiss = { showManage = false },
+                            onDismiss = {
+                                showManage = false
+                                pendingTabAfterManage?.let(applyTab)
+                                pendingTabAfterManage = null
+                            },
+                            leaveRequest = manageLeaveRequest,
+                            onLeaveCancelled = { pendingTabAfterManage = null },
                         )
                     }
                 }

@@ -79,6 +79,7 @@ import io.github.osamaxz0.ezbooknative.core.FriendlyError
 import io.github.osamaxz0.ezbooknative.data.TokenStore
 import io.github.osamaxz0.ezbooknative.data.attachToken
 import io.github.osamaxz0.ezbooknative.data.loadProfiles
+import io.github.osamaxz0.ezbooknative.data.backup.RestoreResult
 import io.github.osamaxz0.ezbooknative.data.localScopeKey
 import io.github.osamaxz0.ezbooknative.data.renameAccount
 import io.github.osamaxz0.ezbooknative.ui.icons.ChevronRight
@@ -95,6 +96,8 @@ import io.github.osamaxz0.ezbooknative.ui.theme.ThemeMode
 import io.github.osamaxz0.ezbooknative.data.isLocalProfile
 import io.github.osamaxz0.ezbooknative.core.rememberMotionAllowed
 import androidx.compose.ui.unit.IntOffset
+import io.github.osamaxz0.ezbooknative.ui.components.NoticeBannerHost
+import io.github.osamaxz0.ezbooknative.ui.components.NoticeInfo
 import io.github.osamaxz0.ezbooknative.ui.components.SquishButton
 
 /**
@@ -113,6 +116,23 @@ import io.github.osamaxz0.ezbooknative.ui.components.SquishButton
  */
 internal fun isFirstRunWizard(signedIn: Boolean, profiles: List<io.github.osamaxz0.ezbooknative.data.ServerProfile>): Boolean =
     !signedIn && profiles.none { it.isLocalProfile() || it.accounts.isNotEmpty() }
+
+/**
+ * True when a restore finished without a local ledger but left a tokenless
+ * server profile behind (server-only backup, or settings+servers): the
+ * wizard cannot finish as "signed in", so AppRoot should hand over to the
+ * sign-in screen, which explains the restored profile is signed out.
+ */
+internal fun restoreNeedsSignIn(
+    result: RestoreResult,
+    profiles: List<io.github.osamaxz0.ezbooknative.data.ServerProfile>,
+): Boolean {
+    if (result.ledgerRestored) return false
+    if (result.serversAdded > 0) return true
+    return profiles.any { p ->
+        !p.isLocalProfile() && p.accounts.isNotEmpty() && p.accounts.all { it.token.isBlank() }
+    }
+}
 
 /** How the user will keep their ledger: a server, or this device only. */
 internal enum class SetupMode { Server, Local }
@@ -191,6 +211,7 @@ fun SetupWizardScreen(
     onDynamicColorChange: (Boolean) -> Unit = {},
     onSignedIn: () -> Unit,
     onRestoredFromBackup: () -> Unit = onSignedIn,
+    onRestoreNeedsSignIn: () -> Unit = {},
 ) {
     // Saveable so a process death mid-wizard resumes on the same step with
     // the same mode (the probed URL rides along and re-seeds LoginScreen's
@@ -200,6 +221,7 @@ fun SetupWizardScreen(
     var probedUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var navDir by remember { mutableIntStateOf(1) }
     var showPalettePicker by remember { mutableStateOf(false) }
+    var wizardNotice by remember { mutableStateOf<NoticeInfo?>(null) }
     // 0.100.3: three-part gate (Effects Off / reduce-motion / TalkBack).
     val animate = rememberMotionAllowed()
     val stepSpatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
@@ -218,8 +240,12 @@ fun SetupWizardScreen(
     val launchRestore = rememberRestoreBackupLauncher(
         store = store,
         onRestored = { res ->
-            if (res.ledgerRestored) onRestoredFromBackup()
+            when {
+                res.ledgerRestored -> onRestoredFromBackup()
+                restoreNeedsSignIn(res, store.loadProfiles()) -> onRestoreNeedsSignIn()
+            }
         },
+        onNotice = { wizardNotice = it },
     )
 
     BackHandler(enabled = safeIndex > 0) { goTo(safeIndex - 1) }
@@ -348,6 +374,14 @@ fun SetupWizardScreen(
                     onClose = { showPalettePicker = false },
                 )
             }
+            NoticeBannerHost(
+                info = wizardNotice,
+                onDismiss = { wizardNotice = null },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
         }
     }
 }

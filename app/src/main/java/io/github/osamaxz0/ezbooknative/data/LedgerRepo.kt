@@ -357,6 +357,31 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
         // clearing and scope pruning must never delete these scopes.
 
         /** True when [scope] belongs to a serverless local ledger. */
+        /**
+         * Pure reorder: the top-level accounts named in [orderedIds] take the
+         * slots those accounts held, in the wanted order (other top-level
+         * accounts keep their slots); sub-accounts stay right after their
+         * parent. Unknown ids are ignored.
+         */
+        fun reorderedAccounts(list: List<Account>, orderedIds: List<Long>): List<Account> {
+            val top = list.filter { it.parentId == null }
+            val byId = top.associateBy { it.id }
+            val wanted = orderedIds.filter { it in byId }.distinct()
+            if (wanted.size < 2) return list
+            val slots = top.indices.filter { top[it].id in wanted }
+            val newTop = top.toMutableList()
+            slots.forEachIndexed { n, slot -> newTop[slot] = byId.getValue(wanted[n]) }
+            val children = list.filter { it.parentId != null }.groupBy { it.parentId }
+            val placed = HashSet<Long>()
+            val out = ArrayList<Account>(list.size)
+            for (a in newTop) {
+                out.add(a)
+                children[a.id]?.forEach { out.add(it); placed.add(it.id) }
+            }
+            list.filter { it.parentId != null && it.id !in placed }.forEach { out.add(it) }
+            return out
+        }
+
         fun isLocalScopeKey(scope: String): Boolean = scope.startsWith("local:")
 
         /** The mirror scope for one local ledger id. */
@@ -724,6 +749,32 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
         mirror.writeAccounts(scopeKey, next, touchStamp = false)
         accountsCache = next
         return recomputeBalances().firstOrNull { it.id == account.id } ?: account
+    }
+
+    /**
+     * Persists a new display order for the top-level accounts in
+     * [orderedIds] (a subset, e.g. one Assets/Liabilities section, in the
+     * wanted order). Mirror first so the list reorders at once; a server
+     * scope then posts the whole top-level order and rolls the mirror back
+     * if that fails. Call off-main.
+     */
+    fun moveAccounts(orderedIds: List<Long>) {
+        val prev = mirror.readAccounts(scopeKey) ?: accountsCache ?: throw IllegalStateException("Accounts are not loaded yet.")
+        val next = reorderedAccounts(prev, orderedIds)
+        if (next.map { it.id } == prev.map { it.id }) return
+        mirror.writeAccounts(scopeKey, next, touchStamp = false)
+        accountsCache = next
+        if (isLocalScope()) return
+        try {
+            val top = next.filter { it.parentId == null }
+            if (!api.accountMove(top.mapIndexed { index, a -> a.id to index })) {
+                throw IllegalStateException("The server did not accept the new order.")
+            }
+        } catch (t: Throwable) {
+            mirror.writeAccounts(scopeKey, prev, touchStamp = false)
+            accountsCache = prev
+            throw t
+        }
     }
 
     /**
@@ -2168,15 +2219,10 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
             // fetches below see the server truth including what we just sent.
             // Runs even when nothing is stale (the early return below).
             runCatching { syncPending() }
-            // Categories are configuration QuickAdd needs offline; warm the
-            // types this device has never fetched (0.92.22). Before the early
-            // return below, or a start with nothing stale would never cache
-            // them — exactly how Expense ended up the only cached list.
-            prefetchCategories()
-            // Tags are the last QuickAdd list that was never cached; warm
-            // them the same way so an offline cold start populates the
-            // picker (deadline batch).
-            prefetchTags()
+            // Picker configuration follows the server alongside the months:
+            // refresh accounts, all three category lists and tags every
+            // online startup. Failures keep the previous persisted cache.
+            resyncConfigLists()
             val now = System.currentTimeMillis()
             val staleMonths = mirror.storedMonths(scopeKey)
                 .filterValues { at -> at == 0L || now - at > staleAfterMs }
@@ -2228,29 +2274,50 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
         }
 
     /**
-     * Warm every category list QuickAdd can open — income, expense and
-     * transfer — so an offline cold start has all three pickers populated
-     * (0.92.22).
-     *
-     * Categories used to be persisted only for the type that happened to be
-     * fetched while online (the Add sheet fetches on open), so a user who had
-     * only opened Expense offline got an empty Income picker — and the
-     * previous type's list stayed on screen. Missing types only, so after the
-     * first online start this costs no requests. Per-type failures are
-     * independent: one bad answer must not skip the others.
+     * Force-refreshes the account list from the server after an online edit or
+     * reconnect. Failures keep the previous mirror copy so offline saves still
+     * have a usable picker.
      */
-    suspend fun prefetchCategories() = withContext(Dispatchers.IO) {
+    suspend fun resyncAccounts() {
+        if (isLocalScope() || !NetState.validated) return
+        try {
+            accounts(force = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Force-refreshes all three category picker lists and tags from the server
+     * after an online category/tag edit or reconnect. Per-list failures keep
+     * the previous persisted cache; offline queued transactions stay usable.
+     */
+    suspend fun resyncCategoriesAndTags() {
+        if (isLocalScope() || !NetState.validated) return
         for (type in listOf(2, 3, 4)) {
-            if (cachedCategories(type) != null) continue
+            if (!NetState.validated) break
             try {
-                categories(type)
+                categories(type, force = true)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
-                // Keep whatever was already stored; the sheet's own fetch
-                // still reports the failure when the user opens it.
+            } catch (_: Throwable) {
             }
         }
+        if (!NetState.validated) return
+        try {
+            tags(force = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Refreshes every picker configuration list (accounts, categories, tags). */
+    suspend fun resyncConfigLists() {
+        if (isLocalScope() || !NetState.validated) return
+        resyncAccounts()
+        resyncCategoriesAndTags()
     }
 
     /**
@@ -2356,18 +2423,6 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
         }
     }
 
-    /** Warm the tag list at startup when never fetched (cats_ pattern). */
-    suspend fun prefetchTags() = withContext(Dispatchers.IO) {
-        if (cachedTags() != null) return@withContext
-        try {
-            tags()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            // The sheet's own fetch still reports the failure when opened.
-        }
-    }
-
     private fun parseCategories(c: JSONObject, key: Int): List<CatItem> {
         val root = c.optJSONObject("result") ?: return emptyList()
         return parseCategoryRoot(root, key)
@@ -2451,10 +2506,10 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
     /**
      * Cross-instance invalidation (0.109.2): Manage bumps LedgerBus.configRevision
      * after a category/tag write; every repo instance (AppRoot's and QuickAdd's
-     * own copy) drops its memory caches and the flattened picker meta so a
-     * picker can never paint or serve the pre-edit list. Authoritative stores
-     * (cats_manage_* / tags_manage) are untouched; local writes already rewrote
-     * the flattened copy, so local scopes only clear memory.
+     * own copy) drops its memory caches so the open pickers reload. The
+     * persisted flattened cache (`cats_*` / `tags`) is kept: offline queued
+     * saves still need it, and online edits/reconnects overwrite it from server
+     * truth via [resyncCategoriesAndTags].
      */
     private fun syncConfigRevision() {
         val rev = io.github.osamaxz0.ezbooknative.core.LedgerBus.configRevision
@@ -2462,10 +2517,6 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
         configSeenRevision = rev
         categoryCache.clear()
         tagsCache = null
-        if (!isLocalScope()) {
-            runCatching { for (t in 1..4) mirror.deleteMeta(scopeKey, "cats_$t") }
-            runCatching { mirror.deleteMeta(scopeKey, "tags") }
-        }
     }
 
     /** Drops the memory account list after an account write (0.109.2). */

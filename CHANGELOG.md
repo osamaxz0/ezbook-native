@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.0.0 (Jan 1 2027)
+
+Happy New Year! 🎉
+
+Second public release.
+
+**New:**
+- Drag to reorder accounts within Assets or Liabilities; saves to the server (`accounts/move.json`) or local ledger and rolls back on failure.
+
+**Fixes:**
+- Account, category and tag pickers stay cached offline and resync on startup, reconnect and edits; failed refreshes keep the last good cache.
+- Manage asks before discarding unsaved order changes when leaving or switching tabs.
+- Quick Add keeps the Transfer swap centred with a smooth reveal, and ellipsizes long account/category names.
+
+**Bugs:**
+- Manage category tabs now show the correct lists.
+- Restoring a server-only backup no longer stalls on the setup wizard; it goes to sign-in with the server URL prefilled and the reason shown.
+
+- **Easter egg:** 👀
+
 ## 1.0.0 (Dec 26 2026)
 
 First public release.

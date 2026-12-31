@@ -39,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import io.github.osamaxz0.ezbooknative.ui.icons.ExpandMore
 import io.github.osamaxz0.ezbooknative.ui.icons.UnfoldMore
 import androidx.compose.material3.HorizontalDivider
@@ -97,10 +98,8 @@ fun CategoryField(
 ) {
     val item = cats.firstOrNull { it.id == selected }
     Box(Modifier.fillMaxWidth()) {
-        OutlinedTextField(
+        EllipsizedOutlinedField(
             value = item?.displayName ?: "",
-            onValueChange = {},
-            readOnly = true,
             label = { Text("Category") },
             leadingIcon = if (item != null) {
                 {
@@ -115,8 +114,6 @@ fun CategoryField(
                 }
             } else null,
             trailingIcon = { Icon(Icons.Rounded.UnfoldMore, contentDescription = null) },
-            singleLine = true,
-            shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth().clearAndSetSemantics { },
         )
         Box(
@@ -255,6 +252,13 @@ fun CategoryPicker(
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             modifier = Modifier.weight(1f),
                         )
+                        // Always available (not only on the empty list): a
+                        // populated list can be just as out of date.
+                        if (onRefresh != null) {
+                            IconButton(onClick = onRefresh) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh categories")
+                            }
+                        }
                         IconButton(onClick = { close() }) {
                             Icon(Icons.Rounded.Close, contentDescription = "Close")
                         }

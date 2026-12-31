@@ -35,4 +35,12 @@ class ManageCatSeedTests {
     @Test fun tree_emptyStaysEmpty() {
         assertTrue(CategoryCache.catTreeFromFlat(emptyList(), type = 2).isEmpty())
     }
+
+    // The picker cache is keyed by transaction type (2/3/4), Manage's tabs by
+    // server type (1/2/3): reading cats_<serverType> shifted every tab by one.
+    @Test fun flatMetaKey_mapsServerTypeToTransactionType() {
+        assertEquals("cats_2", CategoryCache.flatMetaKey(1)) // income
+        assertEquals("cats_3", CategoryCache.flatMetaKey(2)) // expense
+        assertEquals("cats_4", CategoryCache.flatMetaKey(3)) // transfer
+    }
 }

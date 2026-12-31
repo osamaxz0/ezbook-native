@@ -50,6 +50,18 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import io.github.osamaxz0.ezbooknative.ui.manage.DragGrip
 import io.github.osamaxz0.ezbooknative.core.FriendlyError
 import io.github.osamaxz0.ezbooknative.data.Account
 import io.github.osamaxz0.ezbooknative.data.LedgerRepo
@@ -164,8 +176,70 @@ fun AccountsScreen(
     // sight should not quietly inflate the number on the card.
     val visible = accounts.filter { !it.hidden }
     val hiddenAccounts = accounts.filter { it.hidden }
-    val assets = visible.filter { it.isAsset }
-    val liabilities = visible.filter { it.isLiability }
+    // Display-order editing (flat lists only: sub-accounts keep their parent's
+    // block, so reordering is offered when no sub-account exists).
+    val canReorder = accounts.none { it.parentId != null }
+    var reorderMode by rememberSaveable { mutableStateOf(false) }
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var orderOverrides by remember { mutableStateOf<Map<Boolean, List<Long>>>(emptyMap()) }
+    var orderError by remember { mutableStateOf<String?>(null) }
+    val rowHeights = remember { mutableStateMapOf<Long, Float>() }
+    val reorderScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val rowGapPx = with(density) { 16.dp.toPx() }
+    LaunchedEffect(accounts) { if (dragId == null) orderOverrides = emptyMap() }
+    if (!canReorder && reorderMode) reorderMode = false
+
+    fun arranged(list: List<Account>, asset: Boolean): List<Account> {
+        val override = orderOverrides[asset] ?: return list
+        val byId = list.associateBy { it.id }
+        return override.mapNotNull { byId[it] } + list.filter { it.id !in override.toSet() }
+    }
+
+    fun onDrag(asset: Boolean, base: List<Account>, id: Long, dy: Float) {
+        if (dragId != id) return
+        var ids = arranged(base, asset).map { it.id }
+        var idx = ids.indexOf(id)
+        if (idx < 0) return
+        var acc = dragOffsetY + dy
+        while (true) {
+            val h = rowHeights[id] ?: with(density) { 72.dp.toPx() }
+            val neighbour = if (acc > 0f) ids.getOrNull(idx + 1) else if (acc < 0f) ids.getOrNull(idx - 1) else null
+            if (neighbour == null) break
+            val nh = rowHeights[neighbour] ?: h
+            val step = (h + nh) / 2f + rowGapPx
+            if (kotlin.math.abs(acc) < step) break
+            val to = if (acc > 0f) idx + 1 else idx - 1
+            val moved = ids.toMutableList()
+            val tmp = moved[idx]; moved[idx] = moved[to]; moved[to] = tmp
+            ids = moved
+            orderOverrides = orderOverrides + (asset to ids)
+            acc += if (acc > 0f) -(nh + rowGapPx) else (nh + rowGapPx)
+            idx = to
+        }
+        dragOffsetY = acc
+    }
+
+    fun commitOrder(asset: Boolean, base: List<Account>) {
+        val ids = arranged(base, asset).map { it.id }
+        if (ids == base.map { it.id }) { orderOverrides = emptyMap(); return }
+        orderError = null
+        reorderScope.launch {
+            try {
+                withContext(Dispatchers.IO) { repo.moveAccounts(ids) }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                orderOverrides = emptyMap()
+                orderError = FriendlyError.of(t, "Could not save the new order.")
+            }
+        }
+    }
+
+    val baseAssets = visible.filter { it.isAsset }
+    val baseLiabilities = visible.filter { it.isLiability }
+    val assets = arranged(baseAssets, true)
+    val liabilities = arranged(baseLiabilities, false)
     val assetsTotal = assets.sumOf { it.balanceMinor }
     val liabilitiesTotal = -liabilities.sumOf { it.balanceMinor }
     val net = assetsTotal - liabilitiesTotal
@@ -194,6 +268,11 @@ fun AccountsScreen(
                 style = MaterialTheme.typography.headlineSmallEmphasized,
                 modifier = Modifier.weight(1f),
             )
+            if (canReorder && accounts.size > 1) {
+                TextButton(onClick = { reorderMode = !reorderMode; orderError = null }) {
+                    Text(if (reorderMode) "Done" else "Reorder")
+                }
+            }
             IconButton(onClick = { onEditAccount(null) }) {
                 Icon(Icons.Rounded.Add, contentDescription = "Add account")
             }
@@ -241,6 +320,12 @@ fun AccountsScreen(
                 }
             }
 
+            orderError?.let { msg ->
+                item {
+                    Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+
             if (accounts.isEmpty() && !loading) {
                 item {
                     EzCard {
@@ -259,8 +344,30 @@ fun AccountsScreen(
             if (assets.isNotEmpty()) {
                 item { SectionHeader("Assets") }
                 items(assets, key = { it.id }) { account ->
-                    EzCard {
-                        AccountRow(account = account, onClick = { onEditAccount(account) })
+                    val dragging = dragId == account.id
+                    EzCard(
+                        modifier = Modifier
+                            .onSizeChanged { rowHeights[account.id] = it.height.toFloat() }
+                            .zIndex(if (dragging) 1f else 0f)
+                            .graphicsLayer { translationY = if (dragging) dragOffsetY else 0f },
+                    ) {
+                        AccountRow(
+                            account = account,
+                            onClick = if (reorderMode) null else ({ onEditAccount(account) }),
+                            trailing = if (reorderMode) {
+                                {
+                                    DragGrip(
+                                        onDragStart = { dragId = account.id; dragOffsetY = 0f },
+                                        onDrag = { dy -> onDrag(true, baseAssets, account.id, dy) },
+                                        onDragEnd = {
+                                            val was = dragId
+                                            dragId = null; dragOffsetY = 0f
+                                            if (was != null) commitOrder(true, baseAssets)
+                                        },
+                                    )
+                                }
+                            } else null,
+                        )
                     }
                 }
             }
@@ -273,8 +380,30 @@ fun AccountsScreen(
                     }
                 }
                 items(liabilities, key = { it.id }) { account ->
-                    EzCard {
-                        AccountRow(account = account, onClick = { onEditAccount(account) })
+                    val dragging = dragId == account.id
+                    EzCard(
+                        modifier = Modifier
+                            .onSizeChanged { rowHeights[account.id] = it.height.toFloat() }
+                            .zIndex(if (dragging) 1f else 0f)
+                            .graphicsLayer { translationY = if (dragging) dragOffsetY else 0f },
+                    ) {
+                        AccountRow(
+                            account = account,
+                            onClick = if (reorderMode) null else ({ onEditAccount(account) }),
+                            trailing = if (reorderMode) {
+                                {
+                                    DragGrip(
+                                        onDragStart = { dragId = account.id; dragOffsetY = 0f },
+                                        onDrag = { dy -> onDrag(false, baseLiabilities, account.id, dy) },
+                                        onDragEnd = {
+                                            val was = dragId
+                                            dragId = null; dragOffsetY = 0f
+                                            if (was != null) commitOrder(false, baseLiabilities)
+                                        },
+                                    )
+                                }
+                            } else null,
+                        )
                     }
                 }
             }

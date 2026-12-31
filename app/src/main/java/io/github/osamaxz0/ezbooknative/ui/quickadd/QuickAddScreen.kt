@@ -501,6 +501,12 @@ fun QuickAddScreen(
     var catRefresh by remember { mutableIntStateOf(0) }
     var accRefresh by remember { mutableIntStateOf(0) }
     var lastCatType by remember { mutableIntStateOf(-1) }
+    // Types already re-fetched from the server since this sheet opened. The
+    // persisted picker cache is painted first, but it has no expiry and no
+    // other invalidation survives a process restart, so an edit made anywhere
+    // else (web app, another device, a Manage save the process never got to
+    // clean up after) would otherwise stay on screen forever.
+    val catsRevalidated = remember { mutableSetOf<Int>() }
     // 0.109.2: cross-instance invalidation. Manage (Settings or the in-sheet
     // dialog) bumps these revisions after category/tag/account writes; bumping
     // the existing refresh keys force-reloads the pickers while the manual-
@@ -686,6 +692,9 @@ fun QuickAddScreen(
     // when it closes (0.104.6, B-11). `accountsSeeded` keeps that second path on
     // the manual-refresh branch: only the very first load prefills/snapshots.
     var accountsSeeded by remember { mutableStateOf(false) }
+    // First online open per sheet re-fetches the account list behind the
+    // already-painted cached list, matching the category revalidation.
+    var accountsRevalidated by remember { mutableStateOf(false) }
     LaunchedEffect(accRefresh, accountsRefresh) {
         val initial = !accountsSeeded
         accountsSeeded = true
@@ -696,8 +705,10 @@ fun QuickAddScreen(
             val cachedList = if (initial && (!NetState.validated || localScope)) {
                 repo.cachedAccounts()
             } else null
+            val revalidate = !accountsRevalidated && NetState.validated
             val list = cachedList?.map { it.toAccItem() }
-                ?: repo.accounts(force = accRefresh > 0).map { it.toAccItem() }
+                ?: repo.accounts(force = accRefresh > 0 || revalidate).map { it.toAccItem() }
+            accountsRevalidated = true
             prefilling = true
             accounts = list
             if (initial) {
@@ -754,6 +765,7 @@ fun QuickAddScreen(
         }
     }
 
+    var tagsRevalidated by remember { mutableStateOf(false) }
     LaunchedEffect(tagRefresh) {
         // Offline with a cached list the seed stands — no network attempt
         // that can only fail into an empty-looking picker (deadline batch).
@@ -761,7 +773,9 @@ fun QuickAddScreen(
             return@LaunchedEffect
         }
         try {
-            allTags = repo.tags(force = tagRefresh > 0)
+            val revalidate = !tagsRevalidated && NetState.validated
+            allTags = repo.tags(force = tagRefresh > 0 || revalidate)
+            tagsRevalidated = true
             tagsFailed = false
             Debug.log("quickadd", "tags loaded=${allTags.size}")
         } catch (t: Throwable) {
@@ -817,7 +831,14 @@ fun QuickAddScreen(
             else -> 2
         }
         try {
-            val list = repo.categories(type, force = catRefresh > 0 || repo.cachedCategories(type) == null)
+            // Stale-while-revalidate: the cached list above is already on
+            // screen; the first online open per type re-fetches behind it.
+            val revalidate = type !in catsRevalidated && NetState.validated
+            val list = repo.categories(
+                type,
+                force = catRefresh > 0 || revalidate || repo.cachedCategories(type) == null,
+            )
+            catsRevalidated += type
             prefilling = true
             cats = list
             // A remembered id from an older build may no longer exist. An
@@ -932,17 +953,28 @@ fun QuickAddScreen(
         }
     }
 
-    // Reconnect: retry the loaders once so a loadError from a genuinely
-    // missing cache clears itself instead of sticking until Retry (0.92.29).
-    // Accounts/categories settle only their own baseline fields (0.92.26),
-    // but a prefill re-run would clobber typed edits — only when clean.
+    // Reconnect: resync the picker lists from the server (cached copies stay
+    // on screen until the fresh ones land) and retry a failed loader once so
+    // a loadError from a genuinely missing cache clears itself instead of
+    // sticking until Retry (0.92.29). Accounts/categories settle only their
+    // own baseline fields (0.92.26), but a prefill re-run would clobber typed
+    // edits — only when clean.
+    var wasValidated by remember { mutableStateOf(NetState.validated) }
     LaunchedEffect(NetState.validated) {
-        if (NetState.validated && loadError != null) {
+        val nowValidated = NetState.validated
+        if (nowValidated && !wasValidated) {
+            loadError = null
+            accRefresh++
+            catRefresh++
+            tagRefresh++
+            if (!dirty) prefillNonce++
+        } else if (nowValidated && loadError != null) {
             loadError = null
             accRefresh++
             catRefresh++
             if (!dirty) prefillNonce++
         }
+        wasValidated = nowValidated
     }
 
     // The row-seeded amount already used `repo.currency` for its decimal
@@ -1535,27 +1567,29 @@ fun QuickAddScreen(
                 }
 
                 // Account section: one full-width field for expense/income;
-                // switching to transfer shrinks it into "From" while "To"
-                // slides in from the right (motion gate OFF = instant swap).
+                // switching to transfer shrinks it into "From" while the swap
+                // button and "To" slot open smoothly on the right (motion
+                // gate OFF = instant swap).
                 val accountMotion = rememberMotionAllowed()
                 val transferReveal by animateFloatAsState(
                     targetValue = if (type == 4) 1f else 0f,
                     animationSpec = if (accountMotion) {
-                        spring(dampingRatio = 0.85f, stiffness = 380f)
+                        spring(dampingRatio = 0.9f, stiffness = 380f)
                     } else {
                         snap()
                     },
                     label = "accountTransferReveal",
                 )
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val gap = 12.dp
-                    val half = (maxWidth - gap) / 2
-                    // Reveal is a clip on the destination slot, never a layout
-                    // squeeze: the nested field is laid out at its final half
-                    // width (requiredWidth) so a narrow mid-animation width
-                    // cannot wrap its label and grow the row height, which
-                    // used to shove Category down and back up (0.102.1).
-                    Row(Modifier.fillMaxWidth()) {
+                    val reveal = transferReveal.coerceIn(0f, 1f)
+                    val swapSize = 36.dp
+                    val field = (maxWidth - swapSize) / 2
+                    val swapSlot = swapSize * reveal
+                    val toSlot = field * reveal
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Box(Modifier.weight(1f)) {
                             AccountField(
                                 accounts = accounts,
@@ -1567,57 +1601,59 @@ fun QuickAddScreen(
                                 },
                             )
                         }
-                        if (transferReveal > 0.001f) {
+                        if (reveal > 0.001f) {
+                            // Swap occupies its own slot between the equal
+                            // halves; the slot, button scale and alpha all ease
+                            // with the reveal so it never jumps or gets dragged
+                            // to the right edge on the way out.
+                            IconButton(
+                                onClick = {
+                                    val from = sourceAcc
+                                    val to = destAcc
+                                    if (from != null && to != null) {
+                                        sourceAcc = to
+                                        destAcc = from
+                                        destTouched = false
+                                    }
+                                },
+                                modifier = Modifier
+                                    .width(swapSlot)
+                                    .height(swapSize)
+                                    .graphicsLayer {
+                                        alpha = reveal
+                                        val s = 0.65f + 0.35f * reveal
+                                        scaleX = s
+                                        scaleY = s
+                                    },
+                            ) {
+                                Icon(
+                                    Icons.Rounded.SwapHoriz,
+                                    contentDescription = "Swap From and To",
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        if (reveal > 0.001f) {
+                            // Lay the destination field out at the closing
+                            // slot width instead of sliding a wider field
+                            // behind a clip: the outline, label and value
+                            // stay whole at every frame (no half-drawn border
+                            // or clipped letters) while the field opens from
+                            // the right edge.
                             Box(
                                 Modifier
-                                    .width((half + gap) * transferReveal)
-                                    .clipToBounds(),
+                                    .width(toSlot)
+                                    .graphicsLayer { alpha = reveal },
                             ) {
-                                Row(
-                                    Modifier
-                                        .requiredWidth(half)
-                                        .graphicsLayer {
-                                            // Right-anchored slide-in: the field
-                                            // enters from the right edge and the
-                                            // clip uncovers it left-to-right while
-                                            // the 12 dp gap opens up between slots.
-                                            translationX = (transferReveal * (half + gap).toPx()) -
-                                                half.toPx()
-                                        },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(Modifier.weight(1f)) {
-                                        AccountField(
-                                            accounts = accounts,
-                                            selected = destAcc,
-                                            label = "To",
-                                            onOpen = {
-                                                Debug.log("quickadd", "open account picker slot=Destination")
-                                                accountPicker = AccountSlot.Destination
-                                            },
-                                        )
-                                    }
-                                    // Swap is outside the field hit area so tapping
-                                    // From/To still opens the picker (not a swap).
-                                    IconButton(
-                                        onClick = {
-                                            val from = sourceAcc
-                                            val to = destAcc
-                                            if (from != null && to != null) {
-                                                sourceAcc = to
-                                                destAcc = from
-                                                destTouched = false
-                                            }
-                                        },
-                                        modifier = Modifier.size(36.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.SwapHoriz,
-                                            contentDescription = "Swap From and To",
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
+                                AccountField(
+                                    accounts = accounts,
+                                    selected = destAcc,
+                                    label = "To",
+                                    onOpen = {
+                                        Debug.log("quickadd", "open account picker slot=Destination")
+                                        accountPicker = AccountSlot.Destination
+                                    },
+                                )
                             }
                         }
                     }

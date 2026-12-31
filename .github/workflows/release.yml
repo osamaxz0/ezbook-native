@@ -85,12 +85,18 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
         run: |
           APK=$(ls dist/ezbooknative-*-release.apk | head -1)
+          NOTES_FILE=".github/release-notes/${TAG}.md"
           EXTRA=()
           if [[ "$TAG" == *-* ]]; then
             EXTRA+=(--prerelease)
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
+            if [[ -f "$NOTES_FILE" ]]; then
+              gh release edit "$TAG" --notes-file "$NOTES_FILE"
+            fi
+          elif [[ -f "$NOTES_FILE" ]]; then
+            gh release create "$TAG" "$APK" --title "$TAG" --notes-file "$NOTES_FILE" "${EXTRA[@]}"
           else
             gh release create "$TAG" "$APK" --title "$TAG" --generate-notes "${EXTRA[@]}"
           fi

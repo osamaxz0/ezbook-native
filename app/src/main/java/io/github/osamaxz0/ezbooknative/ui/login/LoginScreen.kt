@@ -15,6 +15,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import io.github.osamaxz0.ezbooknative.data.Api
 import io.github.osamaxz0.ezbooknative.data.ProbeResult
+import io.github.osamaxz0.ezbooknative.data.ServerProfile
+import io.github.osamaxz0.ezbooknative.data.isLocal
+import io.github.osamaxz0.ezbooknative.data.loadProfiles
 import io.github.osamaxz0.ezbooknative.core.ProfileCache
 import io.github.osamaxz0.ezbooknative.core.ServerUrl
 import io.github.osamaxz0.ezbooknative.data.TokenStore
@@ -34,6 +37,84 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.remember
 import io.github.osamaxz0.ezbooknative.ui.components.SquishButton
+
+/** Why the sign-in screen is on screen. */
+internal enum class SignInReason {
+    /** A backup restored server profiles without passwords/tokens. */
+    RestoredSignedOut,
+    /** A saved server profile exists but has no accounts signed in. */
+    SignedOut,
+    /** First-run / wizard setup has not been completed yet. */
+    Unfinished,
+}
+
+internal data class SignInContext(
+    val reason: SignInReason,
+    val restoredProfile: ServerProfile? = null,
+)
+
+/**
+ * Derives the sign-in screen's context from the saved profiles so the reason
+ * survives process death (a server-only backup restore leaves tokenless
+ * placeholder accounts, not an active session).
+ */
+internal fun signInContext(profiles: List<ServerProfile>): SignInContext {
+    val restored = profiles.firstOrNull { p ->
+        !p.isLocal && p.accounts.isNotEmpty() && p.accounts.all { it.token.isBlank() }
+    }
+    if (restored != null) return SignInContext(SignInReason.RestoredSignedOut, restored)
+    if (profiles.any { !it.isLocal && it.accounts.isEmpty() }) {
+        return SignInContext(SignInReason.SignedOut)
+    }
+    return SignInContext(SignInReason.Unfinished)
+}
+
+@Composable
+private fun SignInReasonNotice(context: SignInContext) {
+    val title: String
+    val detail: String
+    when (context.reason) {
+        SignInReason.RestoredSignedOut -> {
+            val server = context.restoredProfile?.name?.takeIf { it.isNotBlank() }
+                ?: context.restoredProfile?.url?.substringAfter("://").orEmpty()
+            title = "Restored from backup"
+            detail = if (server.isNotBlank()) {
+                "\"$server\" was restored without its password or sign-in token, so it is signed out. Sign in again to continue."
+            } else {
+                "The saved server was restored without its password or sign-in token, so it is signed out. Sign in again to continue."
+            }
+        }
+        SignInReason.SignedOut -> {
+            title = "Signed out"
+            detail = "You signed out of this account. Sign in again to continue."
+        }
+        SignInReason.Unfinished -> {
+            title = "Finish signing in"
+            detail = "Your setup isn't finished yet. Sign in to continue."
+        }
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+    }
+}
 
 /**
  * Two-stage sign-in.
@@ -65,7 +146,15 @@ fun LoginScreen(
     onProbed: (String) -> Unit = {},
     onBackToServer: () -> Unit = {},
 ) {
-    var baseUrl by remember { mutableStateOf(initialProbedUrl?.trim().takeIf { !it.isNullOrBlank() } ?: store.baseUrl.trim()) }
+    val signIn = remember(store) { signInContext(store.loadProfiles()) }
+    val restoredUrl = signIn.restoredProfile?.url?.trim()?.takeIf { it.isNotBlank() }
+    var baseUrl by remember {
+        mutableStateOf(
+            initialProbedUrl?.trim()?.takeIf { !it.isNullOrBlank() }
+                ?: restoredUrl
+                ?: store.baseUrl.trim(),
+        )
+    }
     /** Stage 1 → 2. Set to the URL that was actually probed. */
     var probedUrl by remember { mutableStateOf(initialProbedUrl) }
     var probing by remember { mutableStateOf(false) }
@@ -114,6 +203,7 @@ fun LoginScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("Sign in", style = MaterialTheme.typography.titleLargeEmphasized)
+                    SignInReasonNotice(signIn)
 
                     if (if (wizardStage != null) wizardStage == 1 else probedUrl == null) {
                         // ── Stage 1: instance URL ────────────────────────────

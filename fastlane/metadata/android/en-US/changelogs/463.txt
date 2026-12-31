@@ -1,0 +1,15 @@
+Second public release.
+
+New:
+- Drag to reorder accounts.
+
+Fixes:
+- Pickers stay cached offline and resync on startup, reconnect and edits.
+- Manage asks before discarding unsaved order changes.
+- Quick Add transfer swap centred with smoother reveal and ellipsized names.
+
+Bugs:
+- Correct Manage category tabs.
+- Server-only backup restore goes to sign-in with prefilled URL and reason.
+
+Easter egg: 👀
