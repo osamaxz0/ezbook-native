@@ -132,6 +132,7 @@ import io.github.osamaxz0.ezbooknative.core.NetState
 import io.github.osamaxz0.ezbooknative.data.PendingPhoto
 import io.github.osamaxz0.ezbooknative.data.TxTag
 import io.github.osamaxz0.ezbooknative.data.pendingPhotoDir
+import io.github.osamaxz0.ezbooknative.data.isRetryableServerFailure
 import io.github.osamaxz0.ezbooknative.core.ICON_TYPE_USER_CUSTOM
 import io.github.osamaxz0.ezbooknative.core.Money
 import io.github.osamaxz0.ezbooknative.core.Time
@@ -175,7 +176,7 @@ data class CatItem(val id: Long, val name: String, val parent: String? = null, v
 /** One transaction tag as returned by `/transaction/tags/list.json`. */
 
 /** Snapshot of the form fields used for dirty detection (P3 discard confirm). */
-private data class QuickAddBaseline(
+internal data class QuickAddBaseline(
     val type: Int,
     val amountText: String,
     val destAmountText: String,
@@ -189,6 +190,32 @@ private data class QuickAddBaseline(
     val locFix: LocationFix?,
     val pictures: List<TxPicture>,
 )
+
+/**
+ * Lands a late `get.json` on a form the user may already have edited (2.0.4):
+ * a field still equal to [base] takes the [server] value, a touched one stays.
+ */
+internal fun mergePrefill(
+    current: QuickAddBaseline,
+    base: QuickAddBaseline,
+    server: QuickAddBaseline,
+): QuickAddBaseline {
+    fun <T> pick(get: (QuickAddBaseline) -> T): T = get(if (get(current) == get(base)) server else current)
+    return QuickAddBaseline(
+        type = pick { it.type },
+        amountText = pick { it.amountText },
+        destAmountText = pick { it.destAmountText },
+        sourceAcc = pick { it.sourceAcc },
+        destAcc = pick { it.destAcc },
+        category = pick { it.category },
+        note = pick { it.note },
+        dateText = pick { it.dateText },
+        timeText = pick { it.timeText },
+        selectedTagIds = pick { it.selectedTagIds },
+        locFix = pick { it.locFix },
+        pictures = pick { it.pictures },
+    )
+}
 
 /** Upstream `MaximumTagsCountOfTransaction`; the server rejects an 11th tag. */
 private const val MAX_TAGS = 10
@@ -698,6 +725,10 @@ fun QuickAddScreen(
     LaunchedEffect(accRefresh, accountsRefresh) {
         val initial = !accountsSeeded
         accountsSeeded = true
+        // Settle the seeded form before any network wait (2.0.4): with the
+        // server unreachable the fetch hangs, and a null baseline kept Save
+        // disabled and later swallowed whatever was typed meanwhile.
+        if (initial && baseline == null) baseline = currentSnapshot()
         try {
             // Offline with a cached list, the form is already seeded from it
             // (0.92.21) — a network attempt can only fail into a loadError
@@ -711,6 +742,8 @@ fun QuickAddScreen(
             accountsRevalidated = true
             prefilling = true
             accounts = list
+            val sourceBefore = sourceAcc
+            val destBefore = destAcc
             if (initial) {
                 if (editId == null) {
                     // Auto-pick only visible accounts: a hidden account left in
@@ -747,12 +780,15 @@ fun QuickAddScreen(
                 Debug.log("quickadd", "accounts refreshed=${list.size}")
             }
             loadError = null
-            // Settle only what this effect owns (0.92.26): the initial load
-            // snapshots the preselected form; a manual refresh only prunes
-            // dead account ids, and folding those into the baseline must not
-            // capture text typed since — a full snapshot wiped P3 dirty.
-            baseline = if (initial) currentSnapshot()
-                else baseline?.copy(sourceAcc = sourceAcc, destAcc = destAcc)
+            // Settle only what this effect itself changed (0.92.26, 2.0.4):
+            // a preselect or a pruned dead id. Anything picked or typed while
+            // the fetch was in flight stays dirty.
+            baseline = baseline?.let {
+                it.copy(
+                    sourceAcc = if (sourceAcc != sourceBefore) sourceAcc else it.sourceAcc,
+                    destAcc = if (destAcc != destBefore) destAcc else it.destAcc,
+                )
+            }
             prefilling = false
         } catch (t: Throwable) {
             prefilling = false
@@ -815,6 +851,20 @@ fun QuickAddScreen(
         // to keep showing Expense categories offline, and the picker would
         // select a category the server rejects for that transaction type.
         cats = repo.cachedCategories(type) ?: emptyList()
+        // Prune a category the list does not hold, and settle a type switch.
+        // A category the user picked stays dirty (2.0.4).
+        fun settleCategory(list: List<CatItem>) {
+            val before = category
+            // An empty list means nothing was fetched: pruning then would wipe
+            // a valid edit prefill and save with no category at all.
+            if (category != null && list.isNotEmpty() && list.none { it.id == category }) category = null
+            if (!manualRefresh) {
+                baseline = baseline?.let {
+                    val own = it.type != type || category != before
+                    it.copy(type = type, category = if (own) category else it.category)
+                }
+            }
+        }
         // Serverless scope: the seeded cache above is the whole list — there
         // is no server to refresh from, so settle the baseline and stop.
         if (localScope) {
@@ -823,6 +873,7 @@ fun QuickAddScreen(
             prefilling = false
             return@LaunchedEffect
         }
+        if (cats.isNotEmpty()) settleCategory(cats)
         // Transfers need a real TRANSFER (type 3) category: the server rejects a
         // transfer whose category is missing, deleted, or of another type.
         val ct = when (type) {
@@ -841,14 +892,9 @@ fun QuickAddScreen(
             catsRevalidated += type
             prefilling = true
             cats = list
-            // A remembered id from an older build may no longer exist. An
-            // empty list means the fetch produced nothing, so pruning then
-            // would wipe a perfectly valid edit prefill and later save a
-            // transaction with no category at all.
-            if (category != null && list.isNotEmpty() && list.none { it.id == category }) category = null
+            settleCategory(list)
             loadError = null
             Debug.log("quickadd", "categories type=$ct loaded=${list.size}")
-            if (!manualRefresh) baseline = baseline?.copy(type = type, category = category)
             prefilling = false
         } catch (t: Throwable) {
             prefilling = false
@@ -871,6 +917,12 @@ fun QuickAddScreen(
         try {
             val t = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { api.transactionGet(editId) }
             prefilling = true
+            // What the user sees now; merged with the server values below.
+            val current = currentSnapshot()
+            // A type switch settles into the baseline (0.92.26), so compare
+            // with the row: a switched type keeps its own category too.
+            val typeSwitched = editRow != null && type != editRow.type
+            val base = baseline ?: current
             type = t.optInt("type", 3)
             sourceAcc = t.optString("sourceAccountId", "0").toLongOrNull()?.takeIf { it > 0 } ?: sourceAcc
             destAcc = t.optString("destinationAccountId", "").toLongOrNull()
@@ -940,7 +992,26 @@ fun QuickAddScreen(
             Debug.log("quickadd", "edit prefilled id=$editId type=$type src=$sourceAcc dst=$destAcc cat=${t.optString("categoryId")} category=${category} minor=$prefillMinor accounts=${accounts.size} tags=${selectedTagIds.size} hasPictures=${pictures.size}")
             loadError = null
             editing = true
-            baseline = currentSnapshot()
+            // `get.json` does not write the amount fields (their one-time
+            // format effects do), so the server side of those is [base].
+            val server = currentSnapshot().copy(
+                amountText = base.amountText,
+                destAmountText = base.destAmountText,
+            )
+            val merged = mergePrefill(current, base, server)
+            type = if (typeSwitched) current.type else merged.type
+            category = if (typeSwitched) current.category else merged.category
+            amountText = merged.amountText
+            destAmountText = merged.destAmountText
+            sourceAcc = merged.sourceAcc
+            destAcc = merged.destAcc
+            note = merged.note
+            dateText = merged.dateText
+            timeText = merged.timeText
+            selectedTagIds = merged.selectedTagIds
+            locFix = merged.locFix
+            pictures = merged.pictures
+            baseline = server
             prefilling = false
         } catch (t: Throwable) {
             prefilling = false
@@ -1406,11 +1477,14 @@ fun QuickAddScreen(
                             onDone(true)
                             saved = true
                         } catch (t: Throwable) {
-                            if (t is OfflineException && pendingBody != null && !localScope &&
-                                !(editing && editId != null && editId < 0)
+                            if (pendingBody != null && !localScope &&
+                                !(editing && editId != null && editId < 0) &&
+                                (t is OfflineException || isRetryableServerFailure(t))
                             ) {
-                                // Raced offline mid-save: queue the exact same
-                                // save (photo ids already uploaded stay valid).
+                                // Offline / server unreachable (including a dead
+                                // server while the phone still has internet): queue
+                                // the exact same save. Real validation refusals
+                                // (4xx) are not retryable and surface to the user.
                                 runCatching { queueSaveOrMsg() }
                                     .onFailure { msg = FriendlyError.of(it) }
                             } else {

@@ -1,0 +1,5 @@
+- Offline saves when the server is unreachable: queued, real 4xx errors still show.
+- Reliable offline sync: pending entries survive refresh, safe retries, no false failures.
+- Reorder: two-direction drag, Save/Reset card, discard confirmation.
+- Delete undo no longer reverses on refresh.
+- Edits made while the server is unreachable are kept.

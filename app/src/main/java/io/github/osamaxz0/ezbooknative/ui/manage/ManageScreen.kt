@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -42,6 +41,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import io.github.osamaxz0.ezbooknative.ui.ezFeedback
+import io.github.osamaxz0.ezbooknative.ui.components.DisplayOrderOverlay
+import io.github.osamaxz0.ezbooknative.ui.components.rememberReorderState
+import io.github.osamaxz0.ezbooknative.ui.components.reorderItem
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -72,9 +79,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -92,12 +97,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,7 +110,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -600,7 +601,6 @@ internal fun ManageScreen(
     var orderSaving by remember { mutableStateOf(false) }
     var orderError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(data) { orderOverrides = emptyMap() }
-    val density = LocalDensity.current
 
     fun orderedRows(type: Int, rows: List<CatRow>): List<CatRow> {
         val override = orderOverrides[type.toString()] ?: return rows
@@ -646,8 +646,11 @@ internal fun ManageScreen(
                         // the new positions (keeps the server's numbering scheme).
                         val sortedOrders = group.map { it.displayOrder }.sorted()
                         val pairs = group.mapIndexed { idx, row -> row.id to sortedOrders[idx] }
-                        if (localRepo != null) localRepo.localMoveCategories(pairs)
-                        else api.categoryMove(pairs)
+                        if (localRepo != null) {
+                            localRepo.localMoveCategories(pairs)
+                        } else if (!api.categoryMove(pairs)) {
+                            throw IllegalStateException("The server did not accept the new order.")
+                        }
                     }
                 }
                 invalidate()
@@ -678,48 +681,35 @@ internal fun ManageScreen(
         }
     }
 
-    // Primary drag state (long-press the grip, drag past a neighbour's centre).
-    var dragId by remember { mutableStateOf<Long?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    val itemHeights = remember { mutableStateMapOf<Long, Float>() }
-
-    fun onPrimaryDrag(type: Int, id: Long, dy: Float) {
-        if (dragId != id) return
-        val base = when (type) {
-            CAT_TYPE_INCOME -> data?.income ?: emptyList()
-            CAT_TYPE_EXPENSE -> data?.expense ?: emptyList()
-            else -> data?.transfer ?: emptyList()
-        }
-        var current = orderedRows(type, base)
-        var idx = current.indexOfFirst { it.id == id }
-        if (idx < 0) return
-        var acc = dragOffsetY + dy
-        while (true) {
-            val draggedH = itemHeights[id] ?: with(density) { 56.dp.toPx() }
-            if (acc > 0f) {
-                val next = current.getOrNull(idx + 1) ?: break
-                val nh = itemHeights[next.id] ?: draggedH
-                if (acc < (draggedH + nh) / 2f) break
-                val ids = current.map { it.id }.toMutableList()
-                val tmp = ids[idx]; ids[idx] = ids[idx + 1]; ids[idx + 1] = tmp
-                orderOverrides = orderOverrides + (type.toString() to ids)
-                current = ids.mapNotNull { cid -> current.firstOrNull { it.id == cid } }
-                acc -= nh
-                idx++
-            } else if (acc < 0f) {
-                val prev = current.getOrNull(idx - 1) ?: break
-                val ph = itemHeights[prev.id] ?: draggedH
-                if (acc > -(draggedH + ph) / 2f) break
-                val ids = current.map { it.id }.toMutableList()
-                val tmp = ids[idx]; ids[idx] = ids[idx - 1]; ids[idx - 1] = tmp
-                orderOverrides = orderOverrides + (type.toString() to ids)
-                current = ids.mapNotNull { cid -> current.firstOrNull { it.id == cid } }
-                acc += ph
-                idx--
-            } else break
-        }
-        dragOffsetY = acc
-    }
+    // Primary-row drag (2.0.2): absolute-position reorder over the lazy list's
+    // own layout; see ui/components/Reorder.kt. Keys are "p<type>-<id>-<n>".
+    val manageListState = rememberLazyListState()
+    val manageHaptics = LocalHapticFeedback.current
+    fun keyId(key: Any): Long? = (key as? String)?.split("-")?.getOrNull(1)?.toLongOrNull()
+    val reorder = rememberReorderState(
+        listState = manageListState,
+        isTarget = { key -> key is String && key.startsWith("p$catType-") },
+        onMove = { from, to ->
+            val fromId = keyId(from)
+            val toId = keyId(to)
+            if (fromId != null && toId != null) {
+                val base = when (catType) {
+                    CAT_TYPE_INCOME -> data?.income ?: emptyList()
+                    CAT_TYPE_EXPENSE -> data?.expense ?: emptyList()
+                    else -> data?.transfer ?: emptyList()
+                }
+                val ids = orderedRows(catType, base).map { it.id }
+                if (fromId in ids && toId in ids) {
+                    val moved = ids.toMutableList()
+                    val down = ids.indexOf(fromId) < ids.indexOf(toId)
+                    moved.remove(fromId)
+                    moved.add(moved.indexOf(toId) + if (down) 1 else 0, fromId)
+                    orderOverrides = orderOverrides + (catType.toString() to moved)
+                }
+            }
+        },
+        onTick = { manageHaptics.ezFeedback(HapticFeedbackType.TextHandleMove) },
+    )
 
     // Blur the manage list behind an editor sheet, like AppRoot blurs the
     // Scaffold behind the account editor. The sheet Dialog's own window dim
@@ -826,10 +816,13 @@ internal fun ManageScreen(
                     return@Column
                 }
 
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
+                    state = manageListState,
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp,
+                        start = 20.dp, end = 20.dp, top = 10.dp,
+                        bottom = if (orderDirty && tab == 0) 128.dp else 28.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -881,16 +874,9 @@ internal fun ManageScreen(
                                 // identity mid-drag), still unique if the server
                                 // returns a duplicated id (0.9.2 crashed on that).
                                 "p${type}-${row.id}-${rows.subList(0, i).count { it.id == row.id }}"
-                            }) { _, row ->
-                                Box(
-                                    Modifier
-                                        .onSizeChanged { itemHeights[row.id] = it.height.toFloat() }
-                                        .then(
-                                            if (dragId == row.id) {
-                                                Modifier.offset { IntOffset(0, dragOffsetY.roundToInt()) }.zIndex(1f)
-                                            } else Modifier,
-                                        ),
-                                ) {
+                            }) { i, row ->
+                                val rowKey = "p${type}-${row.id}-${rows.subList(0, i).count { it.id == row.id }}"
+                                Box(reorderItem(reorder, rowKey)) {
                                     CategoryCard(
                                         row = orderedParent(type, row),
                                         onEdit = { editingSheet = EditingCat(type = type, cat = it) },
@@ -900,9 +886,9 @@ internal fun ManageScreen(
                                         },
                                         dragHandle = {
                                             DragGrip(
-                                                onDragStart = { dragId = row.id; dragOffsetY = 0f },
-                                                onDrag = { dy -> onPrimaryDrag(type, row.id, dy) },
-                                                onDragEnd = { dragId = null; dragOffsetY = 0f },
+                                                onDragStart = { reorder.start(rowKey) },
+                                                onDrag = { dy -> reorder.drag(dy) },
+                                                onDragEnd = { reorder.end() },
                                             )
                                         },
                                     )
@@ -971,44 +957,22 @@ internal fun ManageScreen(
                         }
                     }
                 }
-                // Save Display Order (web parity): appears only when a drag
-                // actually changed a group's order.
-                AnimatedVisibility(
+                // Floating "Display order changed" card in the banner's look,
+                // anchored over the bottom of the list (2.0.2).
+                DisplayOrderOverlay(
                     visible = orderDirty && tab == 0,
-                    enter = if (motionAllowed) expandVertically() + fadeIn() else fadeIn(tween(200)),
-                    exit = if (motionAllowed) shrinkVertically() + fadeOut() else fadeOut(tween(200)),
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shadowElevation = 8.dp,
-                    ) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                .navigationBarsPadding(),
-                        ) {
-                            if (orderError != null) {
-                                Text(
-                                    orderError!!,
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                Spacer(Modifier.height(6.dp))
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    "Display order changed",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                SquishButton(onClick = { saveOrder() }, enabled = !orderSaving) {
-                                    if (orderSaving) CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                                    else Text("Save Display Order")
-                                }
-                            }
-                        }
-                    }
+                    error = orderError,
+                    saving = orderSaving,
+                    motionAllowed = motionAllowed,
+                    onReset = { orderOverrides = emptyMap(); orderError = null },
+                    onSave = { saveOrder() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
+                    saveLabel = "Save order",
+                )
                 }
             }
         }
@@ -1167,47 +1131,30 @@ private fun CategoryCard(
             animationSpec = if (motionAllowed) spring(stiffness = Spring.StiffnessMediumLow) else snap(),
             label = "chevron",
         )
-        // Sub-category drag (0.90.11): liveSubs mirrors row.subs until the
-        // parent's override catches up via onReorderSubs.
-        var liveSubs by remember(row.id, row.subs) { mutableStateOf(row.subs) }
-        var dragSubId by remember(row.id) { mutableStateOf<Long?>(null) }
-        var dragSubOffset by remember(row.id) { mutableFloatStateOf(0f) }
-        val subHeights = remember(row.id) { mutableStateMapOf<Long, Float>() }
-
-        fun onSubDrag(dy: Float) {
-            val id = dragSubId ?: return
-            var current = liveSubs
-            var idx = current.indexOfFirst { it.id == id }
-            if (idx < 0) return
-            var acc = dragSubOffset + dy
-            while (true) {
-                val draggedH = subHeights[id] ?: 144f
-                if (acc > 0f) {
-                    val next = current.getOrNull(idx + 1) ?: break
-                    val nh = subHeights[next.id] ?: draggedH
-                    if (acc < (draggedH + nh) / 2f) break
-                    val ids = current.map { it.id }.toMutableList()
-                    val tmp = ids[idx]; ids[idx] = ids[idx + 1]; ids[idx + 1] = tmp
-                    current = ids.mapNotNull { cid -> current.firstOrNull { it.id == cid } }
-                    liveSubs = current
-                    onReorderSubs(ids)
-                    acc -= nh
-                    idx++
-                } else if (acc < 0f) {
-                    val prev = current.getOrNull(idx - 1) ?: break
-                    val ph = subHeights[prev.id] ?: draggedH
-                    if (acc > -(draggedH + ph) / 2f) break
-                    val ids = current.map { it.id }.toMutableList()
-                    val tmp = ids[idx]; ids[idx] = ids[idx - 1]; ids[idx - 1] = tmp
-                    current = ids.mapNotNull { cid -> current.firstOrNull { it.id == cid } }
-                    liveSubs = current
-                    onReorderSubs(ids)
-                    acc += ph
-                    idx--
-                } else break
-            }
-            dragSubOffset = acc
-        }
+        // Sub-category drag (2.0.2): its own fixed-height lazy list uses the
+        // same absolute-position ReorderState as primary rows, so it lifts,
+        // springs and animates swaps instead of jumping.
+        val subListState = rememberLazyListState()
+        val subHaptics = LocalHapticFeedback.current
+        val subReorder = rememberReorderState(
+            listState = subListState,
+            isTarget = { true },
+            onMove = { from, to ->
+                val fromId = from as? Long
+                val toId = to as? Long
+                if (fromId != null && toId != null) {
+                    val ids = row.subs.map { it.id }
+                    if (fromId in ids && toId in ids) {
+                        val down = ids.indexOf(fromId) < ids.indexOf(toId)
+                        val moved = ids.toMutableList()
+                        moved.remove(fromId)
+                        moved.add(moved.indexOf(toId) + if (down) 1 else 0, fromId)
+                        onReorderSubs(moved)
+                    }
+                }
+            },
+            onTick = { subHaptics.ezFeedback(HapticFeedbackType.TextHandleMove) },
+        )
         Column {
             Row(
                 Modifier
@@ -1288,18 +1235,20 @@ private fun CategoryCard(
                     fadeOut(tween(200))
                 },
             ) {
-                Column(Modifier.padding(bottom = 6.dp)) {
-                    liveSubs.forEach { sub ->
+                LazyColumn(
+                    state = subListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height((52 * row.subs.size).dp + 6.dp),
+                    contentPadding = PaddingValues(bottom = 6.dp),
+                    userScrollEnabled = false,
+                ) {
+                    items(row.subs, key = { it.id }) { sub ->
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .onSizeChanged { subHeights[sub.id] = it.height.toFloat() }
-                                .then(
-                                    if (dragSubId == sub.id) {
-                                        Modifier.offset { IntOffset(0, dragSubOffset.roundToInt()) }.zIndex(1f)
-                                    } else Modifier,
-                                )
-                                .heightIn(min = 48.dp)
+                                .height(52.dp)
+                                .then(reorderItem(subReorder, sub.id))
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -1335,9 +1284,9 @@ private fun CategoryCard(
                                 )
                             }
                             DragGrip(
-                                onDragStart = { dragSubId = sub.id; dragSubOffset = 0f },
-                                onDrag = { dy -> onSubDrag(dy) },
-                                onDragEnd = { dragSubId = null; dragSubOffset = 0f },
+                                onDragStart = { subReorder.start(sub.id) },
+                                onDrag = { dy -> subReorder.drag(dy) },
+                                onDragEnd = { subReorder.end() },
                             )
                         }
                     }
@@ -1366,17 +1315,23 @@ internal fun DragGrip(
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
 ) {
+    // pointerInput(Unit) never restarts, so it must not capture the lambdas
+    // directly: after the first recomposition they point at stale state (the
+    // "first drag works, the opposite one doesn't" bug).
+    val startNow by rememberUpdatedState(onDragStart)
+    val dragNow by rememberUpdatedState(onDrag)
+    val endNow by rememberUpdatedState(onDragEnd)
     Box(
         Modifier
             .size(width = 40.dp, height = 48.dp)
             .pointerInput(Unit) {
                 detectDragGesturesAfterLongPress(
-                    onDragStart = { onDragStart() },
-                    onDragEnd = onDragEnd,
-                    onDragCancel = onDragEnd,
+                    onDragStart = { startNow() },
+                    onDragEnd = { endNow() },
+                    onDragCancel = { endNow() },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        onDrag(dragAmount.y)
+                        dragNow(dragAmount.y)
                     },
                 )
             },

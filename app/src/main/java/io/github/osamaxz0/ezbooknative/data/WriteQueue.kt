@@ -1,5 +1,7 @@
 package io.github.osamaxz0.ezbooknative.data
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +75,39 @@ fun pendingPhotoDir(ctx: android.content.Context): File =
 internal fun resolvePictureIds(ids: List<Long>, uploads: Map<Long, Long>): List<Long> =
     ids.map { uploads[it] ?: it }
 
+/**
+ * A server-down/gateway-page failure is an unknown outcome, never a permanent
+ * refusal: keep the op PENDING and retry later (2.0.1).
+ */
+internal fun isRetryableServerFailure(e: Throwable): Boolean =
+    e is java.io.IOException ||
+        e is ServerUnavailableException ||
+        e.message?.startsWith("API 5") == true
+
+/**
+ * Re-applies queued optimistic rows on top of a fetched server month before it
+ * is cached, written to the mirror or diffed (2.0.1). Without this a stale
+ * server list erased a pending CREATE/UPDATE from the mirror and the next diff
+ * reported it as removed.
+ */
+internal fun mergePendingMonth(
+    server: List<Tx>,
+    upserts: List<Tx>,
+    deletedIds: Set<Long>,
+    monthKeyOf: (Tx) -> String,
+    ym: String,
+): List<Tx> {
+    val byId = LinkedHashMap<Long, Tx>()
+    server.forEach { byId[it.id] = it }
+    deletedIds.forEach { byId.remove(it) }
+    upserts.forEach { row -> if (monthKeyOf(row) == ym) byId[row.id] = row }
+    return byId.values.sortedWith(
+        compareByDescending<Tx> { it.time }
+            .thenByDescending { it.timeSequenceId }
+            .thenByDescending { it.id },
+    )
+}
+
 /** Queued account edit payloads (hide/unhide included) ride the same queue. */
 internal const val OP_ACCOUNT_MODIFY = "ACCOUNT_MODIFY"
 
@@ -99,6 +134,81 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
 
     fun trigger() {
         bg.launch { syncPending() }
+    }
+
+    /**
+     * The phone having a validated network says nothing about the server.
+     * True when the server answered with real JSON (an API error such as a
+     * 401 still counts: the server is up, the push path handles the token);
+     * false for no answer, timeouts, and gateway error pages (HTML).
+     */
+    private fun serverAnswers(): Boolean = repo.api.serverReachable()
+
+    /** Set when the reachability probe fails; read by the status line in AppRoot. */
+    var serverDown by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
+    private var retryJob: kotlinx.coroutines.Job? = null
+
+    /** Retries the whole sync with backoff (15 s doubling to 2 min) while the server stays down. */
+    private fun scheduleRetry() {
+        if (retryJob?.isActive == true) return
+        retryJob = bg.launch {
+            var wait = 15_000L
+            while (true) {
+                kotlinx.coroutines.delay(wait)
+                if (!NetState.validated || dao.count(scopeKey) == 0) {
+                    serverDown = false
+                    break
+                }
+                syncPending()
+                if (!serverDown) break
+                wait = (wait * 2).coerceAtMost(120_000L)
+            }
+        }
+    }
+
+    /**
+     * Re-applies queued, not-yet-synced rows onto a freshly fetched server
+     * month: pending creates/edits keep their optimistic row, pending deletes
+     * stay hidden. Without it a refresh landing before (or after a failed)
+     * push replaced the mirror month and the row vanished from the list.
+     */
+    fun overlayPending(key: String, server: List<Tx>): List<Tx> {
+        val ops = dao.all(scopeKey)
+        if (ops.isEmpty()) return server
+        val upserts = mutableListOf<Tx>()
+        val deletes = mutableSetOf<Long>()
+        for (op in ops) {
+            if (op.kind == OP_ACCOUNT_MODIFY) continue
+            when (op.kind) {
+                "DELETE" -> deletes += op.txId
+                "CREATE" -> {
+                    val row = repo.mirror.readTx(scopeKey, op.txId) ?: continue
+                    if (repo.monthKeyOf(row) != key) continue
+                    if (op.state == PendingState.PUSHING.name &&
+                        server.any {
+                            it.time == row.time && it.type == row.type &&
+                                it.sourceAmount == row.sourceAmount && it.categoryId == row.categoryId
+                        }
+                    ) {
+                        // The push already landed; the server copy is the row.
+                        continue
+                    }
+                    upserts += row
+                }
+                "UPDATE" -> {
+                    val row = repo.mirror.readTx(scopeKey, op.txId) ?: continue
+                    if (repo.monthKeyOf(row) == key) {
+                        upserts += row
+                    } else {
+                        // Edited into another month: gone from this one until it syncs.
+                        deletes += op.txId
+                    }
+                }
+            }
+        }
+        return mergePendingMonth(server, upserts, deletes, { repo.monthKeyOf(it) }, key)
     }
 
     suspend fun opFor(txId: Long): PendingOpEntity? = withContext(Dispatchers.IO) {
@@ -382,8 +492,36 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
         var conflicts = 0
         var affectedMonths: Set<String> = emptySet()
         try {
-            if (!NetState.validated) return@withContext 0
+            if (!NetState.validated) {
+                // We own the mutex, so no push is in flight: a PUSHING row is
+                // stale from a killed process. Show it as waiting, not syncing.
+                dao.all(scopeKey)
+                    .filter { it.state != PendingState.PENDING.name }
+                    .forEach { op ->
+                        dao.update(op.copy(state = PendingState.PENDING.name, error = null))
+                    }
+                return@withContext 0
+            }
             val ops = accountOpsFirst(dao.all(scopeKey))
+            // Reconnect false positive: a validated network is not a reachable
+            // server. Probe before touching any op, so a down server leaves the
+            // queue exactly as it was (rows stay, marked pending) and retries.
+            if (ops.isNotEmpty()) {
+                if (!serverAnswers()) {
+                    serverDown = true
+                    // Leave every queued op PENDING (a crash mid-push must not
+                    // strand one in PUSHING while the server is unreachable).
+                    ops.filter { it.state != PendingState.PENDING.name }.forEach { op ->
+                        dao.update(op.copy(state = PendingState.PENDING.name, error = null))
+                    }
+                    repo.disarmReconnectReport()
+                    scheduleRetry()
+                    return@withContext 0
+                }
+                serverDown = false
+            } else {
+                serverDown = false
+            }
             // Months this run touches, for the merged sync toast (0.92.31):
             // other-device changes landing in them during the offline window
             // are reported in the push banner instead of arriving silently.
@@ -561,13 +699,16 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
                     dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
                     return Outcome.STOP
                 } catch (e2: Throwable) {
-                    if (e2 is java.io.IOException) {
-                        dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
+                    if (isRetryableServerFailure(e2)) {
+                        parkUnreachable(cur)
                         return Outcome.STOP
                     }
                     markFailed(cur, e2)
                     return Outcome.FAILED
                 }
+            } else if (isRetryableServerFailure(e)) {
+                parkUnreachable(cur)
+                return Outcome.STOP
             } else {
                 markFailed(cur, e)
                 return Outcome.FAILED
@@ -611,9 +752,16 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
                 } catch (e2: OfflineException) {
                     throw e2
                 } catch (e2: Throwable) {
-                    dao.update(cur.copy(state = PendingState.PENDING.name))
-                    return Outcome.STOP
+                    if (isRetryableServerFailure(e2)) {
+                        parkUnreachable(cur)
+                        return Outcome.STOP
+                    }
+                    markFailed(cur, e2)
+                    return Outcome.FAILED
                 }
+            } else if (isRetryableServerFailure(e)) {
+                parkUnreachable(cur)
+                return Outcome.STOP
             } else {
                 markFailed(cur, e)
                 return Outcome.FAILED
@@ -649,7 +797,8 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
+            if (isRetryableServerFailure(e)) parkUnreachable(cur)
+            else dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
             return Outcome.STOP
         }
     }
@@ -665,8 +814,10 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
                 }
                 is ServerTxFetch.Failed -> {
                     // Transient fetch failure is not a conflict: park PENDING
-                    // and stop this run; the next sync trigger retries.
-                    dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
+                    // and stop this run; a server-down/gateway error also arms
+                    // the retry loop so the queue does not stall on reconnect.
+                    if (isRetryableServerFailure(fetched.error)) parkUnreachable(cur)
+                    else dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
                     return Outcome.STOP
                 }
                 is ServerTxFetch.Found -> {
@@ -716,9 +867,16 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
                 } catch (e2: OfflineException) {
                     throw e2
                 } catch (e2: Throwable) {
-                    dao.update(cur.copy(state = PendingState.PENDING.name))
-                    return Outcome.STOP
+                    if (isRetryableServerFailure(e2)) {
+                        parkUnreachable(cur)
+                        return Outcome.STOP
+                    }
+                    markFailed(cur, e2)
+                    return Outcome.FAILED
                 }
+            } else if (isRetryableServerFailure(e)) {
+                parkUnreachable(cur)
+                return Outcome.STOP
             } else {
                 markFailed(cur, e)
                 return Outcome.FAILED
@@ -741,7 +899,8 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
                     return Outcome.DONE
                 }
                 is ServerTxFetch.Failed -> {
-                    dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
+                    if (isRetryableServerFailure(fetched.error)) parkUnreachable(cur)
+                    else dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
                     return Outcome.STOP
                 }
                 is ServerTxFetch.Found -> {
@@ -760,10 +919,14 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: OfflineException) {
-            dao.update(cur.copy(state = PendingState.PENDING.name))
+            dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
             Outcome.STOP
         } catch (e: Throwable) {
-            when (fetchServerTxResult(cur.txId)) {
+            if (isRetryableServerFailure(e)) {
+                parkUnreachable(cur)
+                return Outcome.STOP
+            }
+            when (val fetched = fetchServerTxResult(cur.txId)) {
                 // The delete errored but the row is verifiably gone: landed.
                 is ServerTxFetch.Gone -> {
                     dao.delete(scopeKey, cur.opId)
@@ -775,7 +938,11 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
                 }
                 // Unknown whether it landed: park PENDING, never drop blind.
                 is ServerTxFetch.Failed -> {
-                    dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
+                    if (isRetryableServerFailure(fetched.error)) {
+                        parkUnreachable(cur)
+                    } else {
+                        dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
+                    }
                     Outcome.STOP
                 }
             }
@@ -806,6 +973,8 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
                 // OfflineException and IO both mean "try again next trigger";
                 // a plain refusal also parks as PENDING (retry is cheap and
                 // the file/session are stable) — FAILED is reserved above.
+                if (isRetryableServerFailure(e)) parkUnreachable(cur)
+                else dao.update(cur.copy(state = PendingState.PENDING.name, error = null))
                 return null
             }
             val uploadedId = result.optString("pictureId").toLongOrNull()
@@ -818,6 +987,12 @@ internal class WriteQueueEngine(private val repo: LedgerRepo) {
             dao.update(cur)
         }
         return cur
+    }
+
+    private suspend fun parkUnreachable(op: PendingOpEntity) {
+        serverDown = true
+        dao.update(op.copy(state = PendingState.PENDING.name, error = null))
+        scheduleRetry()
     }
 
     private fun markFailed(op: PendingOpEntity, e: Throwable) {

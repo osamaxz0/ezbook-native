@@ -414,6 +414,7 @@ fun AppRoot(
         pendingByTx.isEmpty() -> null
         pendingByTx.values.any { it == PendingState.PUSHING } -> "Syncing changes…"
         failedCount > 0 -> if (failedCount == 1) "1 change couldn't sync" else "$failedCount changes couldn't sync"
+        repo.serverDown -> if (pendingCount == 1) "Server unreachable \u00b7 1 change waiting" else "Server unreachable \u00b7 $pendingCount changes waiting"
         !NetState.validated -> if (pendingCount == 1) "1 change waiting to sync" else "$pendingCount changes waiting to sync"
         else -> "Syncing changes…"
     }

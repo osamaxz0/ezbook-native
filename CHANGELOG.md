@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0 (Jan 1 2027)
+
+- Offline saves when the server is unreachable: they are queued, and real 4xx errors still show.
+- Offline sync reliability: pending entries stay visible across refresh, retries are safe, no false failures.
+- Reorder improvements: drag in both directions, staged display order with a Save/Reset card, discard confirmation.
+- Delete undo no longer reverses on refresh.
+- Edits made while the server is unreachable are kept.
+
 ## 2.0.0 (Jan 1 2027)
 
 Happy New Year! 🎉

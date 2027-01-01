@@ -12,8 +12,8 @@ android {
         applicationId "io.github.osamaxz0.ezbooknative"
         minSdk 26
         targetSdk 36
-        versionCode 463
-        versionName "2.0.0"
+        versionCode 465
+        versionName "2.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 

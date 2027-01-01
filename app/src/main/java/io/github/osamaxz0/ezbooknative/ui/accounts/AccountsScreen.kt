@@ -21,16 +21,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,16 +58,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.osamaxz0.ezbooknative.ui.components.DisplayOrderOverlay
+import io.github.osamaxz0.ezbooknative.ui.components.reorderItem
+import io.github.osamaxz0.ezbooknative.ui.components.rememberReorderState
+import io.github.osamaxz0.ezbooknative.ui.ezFeedback
+import io.github.osamaxz0.ezbooknative.core.NetState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import io.github.osamaxz0.ezbooknative.ui.manage.DragGrip
 import io.github.osamaxz0.ezbooknative.core.FriendlyError
 import io.github.osamaxz0.ezbooknative.data.Account
@@ -139,14 +148,6 @@ fun AccountsScreen(
     val accountsStream = remember(repo) { repo.accountsFlow() }
     LaunchedEffect(accountsStream) { accountsStream.collect { accounts = it } }
 
-    // This screen is an overlay over the tab host (opened from Home's
-    // net-worth card), not a tab. Without this, the system back gesture fell
-    // through to the activity and closed the app. Every other overlay in the
-    // app already handles back; this one was the only one missing it.
-    // Only when a back action exists — AccountsScreen is also reachable in a
-    // mode with no onBack, where consuming back would trap the user.
-    BackHandler(enabled = onBack != null) { onBack?.invoke() }
-
     LaunchedEffect(repo, reloadToken) {
         if (reloadToken > 0) refreshKey++
     }
@@ -180,15 +181,16 @@ fun AccountsScreen(
     // block, so reordering is offered when no sub-account exists).
     val canReorder = accounts.none { it.parentId != null }
     var reorderMode by rememberSaveable { mutableStateOf(false) }
-    var dragId by remember { mutableStateOf<Long?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    // The new order is STAGED here while dragging and only sent (server or
+    // local ledger) when Done is pressed, like Manage categories' Save. A
+    // failed save keeps the staged order on screen with ONE error line.
     var orderOverrides by remember { mutableStateOf<Map<Boolean, List<Long>>>(emptyMap()) }
     var orderError by remember { mutableStateOf<String?>(null) }
-    val rowHeights = remember { mutableStateMapOf<Long, Float>() }
+    var orderSaving by remember { mutableStateOf(false) }
+    var dragSection by remember { mutableStateOf<Boolean?>(null) }
     val reorderScope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val rowGapPx = with(density) { 16.dp.toPx() }
-    LaunchedEffect(accounts) { if (dragId == null) orderOverrides = emptyMap() }
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(accounts) { if (!orderSaving && !reorderMode) orderOverrides = emptyMap() }
     if (!canReorder && reorderMode) reorderMode = false
 
     fun arranged(list: List<Account>, asset: Boolean): List<Account> {
@@ -197,47 +199,82 @@ fun AccountsScreen(
         return override.mapNotNull { byId[it] } + list.filter { it.id !in override.toSet() }
     }
 
-    fun onDrag(asset: Boolean, base: List<Account>, id: Long, dy: Float) {
-        if (dragId != id) return
-        var ids = arranged(base, asset).map { it.id }
-        var idx = ids.indexOf(id)
-        if (idx < 0) return
-        var acc = dragOffsetY + dy
-        while (true) {
-            val h = rowHeights[id] ?: with(density) { 72.dp.toPx() }
-            val neighbour = if (acc > 0f) ids.getOrNull(idx + 1) else if (acc < 0f) ids.getOrNull(idx - 1) else null
-            if (neighbour == null) break
-            val nh = rowHeights[neighbour] ?: h
-            val step = (h + nh) / 2f + rowGapPx
-            if (kotlin.math.abs(acc) < step) break
-            val to = if (acc > 0f) idx + 1 else idx - 1
-            val moved = ids.toMutableList()
-            val tmp = moved[idx]; moved[idx] = moved[to]; moved[to] = tmp
-            ids = moved
-            orderOverrides = orderOverrides + (asset to ids)
-            acc += if (acc > 0f) -(nh + rowGapPx) else (nh + rowGapPx)
-            idx = to
-        }
-        dragOffsetY = acc
+    val baseAssets = visible.filter { it.isAsset }
+    val baseLiabilities = visible.filter { it.isLiability }
+    fun sectionOf(id: Long): Boolean? = when {
+        baseAssets.any { it.id == id } -> true
+        baseLiabilities.any { it.id == id } -> false
+        else -> null
     }
 
-    fun commitOrder(asset: Boolean, base: List<Account>) {
-        val ids = arranged(base, asset).map { it.id }
-        if (ids == base.map { it.id }) { orderOverrides = emptyMap(); return }
+    val listState = rememberLazyListState()
+    val reorder = rememberReorderState(
+        listState = listState,
+        isTarget = { key -> key is Long && dragSection != null && sectionOf(key) == dragSection },
+        onMove = { from, to ->
+            val asset = dragSection
+            if (asset != null && from is Long && to is Long) {
+                val ids = arranged(if (asset) baseAssets else baseLiabilities, asset).map { it.id }
+                if (from in ids && to in ids) {
+                    val moved = ids.toMutableList()
+                    moved.remove(from)
+                    moved.add(moved.indexOf(to).let { at -> if (ids.indexOf(from) < ids.indexOf(to)) at + 1 else at }, from)
+                    orderOverrides = orderOverrides + (asset to moved)
+                }
+            }
+        },
+        onTick = { haptics.ezFeedback(HapticFeedbackType.TextHandleMove) },
+    )
+
+    val orderDirty = orderOverrides.any { (asset, ids) ->
+        ids != (if (asset) baseAssets else baseLiabilities).map { it.id }
+    }
+
+    var discardConfirmOpen by remember { mutableStateOf(false) }
+    fun requestLeave() {
+        if (orderDirty) discardConfirmOpen = true else onBack?.invoke()
+    }
+    // This screen is an overlay over the tab host (opened from Home's
+    // net-worth card), not a tab. Without this, the system back gesture fell
+    // through to the activity and closed the app. Every other overlay in the
+    // app already handles back; this one was the only one missing it.
+    // Only when a back action exists — AccountsScreen is also reachable in a
+    // mode with no onBack, where consuming back would trap the user.
+    BackHandler(enabled = onBack != null) { requestLeave() }
+
+    fun saveOrder() {
+        if (orderSaving) return
+        if (!orderDirty) { reorderMode = false; orderOverrides = emptyMap(); return }
+        orderSaving = true
         orderError = null
         reorderScope.launch {
             try {
-                withContext(Dispatchers.IO) { repo.moveAccounts(ids) }
+                withContext(Dispatchers.IO) {
+                    for ((asset, ids) in orderOverrides) {
+                        if (ids != (if (asset) baseAssets else baseLiabilities).map { it.id }) repo.moveAccounts(ids)
+                    }
+                }
+                orderOverrides = emptyMap()
+                reorderMode = false
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
-                orderOverrides = emptyMap()
+                // Staged order stays so the user can retry or cancel.
                 orderError = FriendlyError.of(t, "Could not save the new order.")
+            } finally {
+                orderSaving = false
             }
         }
     }
 
-    val baseAssets = visible.filter { it.isAsset }
-    val baseLiabilities = visible.filter { it.isLiability }
+    fun startReorder() {
+        orderError = null
+        if (!repo.isLocalScope() && !NetState.validated) {
+            orderError = "You're offline, so the order can't be saved. Reconnect and try again."
+            return
+        }
+        reorderMode = true
+    }
+
     val assets = arranged(baseAssets, true)
     val liabilities = arranged(baseLiabilities, false)
     val assetsTotal = assets.sumOf { it.balanceMinor }
@@ -259,7 +296,7 @@ fun AccountsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = { requestLeave() }) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
             }
@@ -267,17 +304,39 @@ fun AccountsScreen(
                 "Accounts",
                 style = MaterialTheme.typography.headlineSmallEmphasized,
                 modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (canReorder && accounts.size > 1) {
-                TextButton(onClick = { reorderMode = !reorderMode; orderError = null }) {
-                    Text(if (reorderMode) "Done" else "Reorder")
+                if (reorderMode) {
+                    FilledTonalIconButton(
+                        onClick = { orderOverrides = emptyMap(); orderError = null; reorderMode = false },
+                        enabled = !orderSaving,
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Cancel reorder")
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    FilledIconButton(onClick = { saveOrder() }, enabled = !orderSaving) {
+                        if (orderSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Check, contentDescription = "Save display order")
+                        }
+                    }
+                } else {
+                    TextButton(onClick = { startReorder() }) { Text("Reorder") }
                 }
             }
-            IconButton(onClick = { onEditAccount(null) }) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add account")
-            }
-            IconButton(onClick = { refreshKey++ }) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+            if (!reorderMode) {
+                IconButton(onClick = { onEditAccount(null) }) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Add account")
+                }
+                IconButton(onClick = { refreshKey++ }) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+                }
             }
         }
 
@@ -286,9 +345,14 @@ fun AccountsScreen(
             return@Column
         }
 
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 20.dp, end = 20.dp, top = 10.dp,
+                bottom = if (orderDirty) 128.dp else 28.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Same rule as Home: no currency yet means no scale, and a guessed
@@ -320,7 +384,7 @@ fun AccountsScreen(
                 }
             }
 
-            orderError?.let { msg ->
+            orderError?.takeIf { it != error && !orderDirty }?.let { msg ->
                 item {
                     Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
@@ -344,26 +408,16 @@ fun AccountsScreen(
             if (assets.isNotEmpty()) {
                 item { SectionHeader("Assets") }
                 items(assets, key = { it.id }) { account ->
-                    val dragging = dragId == account.id
-                    EzCard(
-                        modifier = Modifier
-                            .onSizeChanged { rowHeights[account.id] = it.height.toFloat() }
-                            .zIndex(if (dragging) 1f else 0f)
-                            .graphicsLayer { translationY = if (dragging) dragOffsetY else 0f },
-                    ) {
+                    EzCard(modifier = reorderItem(reorder, account.id)) {
                         AccountRow(
                             account = account,
                             onClick = if (reorderMode) null else ({ onEditAccount(account) }),
                             trailing = if (reorderMode) {
                                 {
                                     DragGrip(
-                                        onDragStart = { dragId = account.id; dragOffsetY = 0f },
-                                        onDrag = { dy -> onDrag(true, baseAssets, account.id, dy) },
-                                        onDragEnd = {
-                                            val was = dragId
-                                            dragId = null; dragOffsetY = 0f
-                                            if (was != null) commitOrder(true, baseAssets)
-                                        },
+                                        onDragStart = { dragSection = true; reorder.start(account.id) },
+                                        onDrag = { dy -> reorder.drag(dy) },
+                                        onDragEnd = { reorder.end() },
                                     )
                                 }
                             } else null,
@@ -380,26 +434,16 @@ fun AccountsScreen(
                     }
                 }
                 items(liabilities, key = { it.id }) { account ->
-                    val dragging = dragId == account.id
-                    EzCard(
-                        modifier = Modifier
-                            .onSizeChanged { rowHeights[account.id] = it.height.toFloat() }
-                            .zIndex(if (dragging) 1f else 0f)
-                            .graphicsLayer { translationY = if (dragging) dragOffsetY else 0f },
-                    ) {
+                    EzCard(modifier = reorderItem(reorder, account.id)) {
                         AccountRow(
                             account = account,
                             onClick = if (reorderMode) null else ({ onEditAccount(account) }),
                             trailing = if (reorderMode) {
                                 {
                                     DragGrip(
-                                        onDragStart = { dragId = account.id; dragOffsetY = 0f },
-                                        onDrag = { dy -> onDrag(false, baseLiabilities, account.id, dy) },
-                                        onDragEnd = {
-                                            val was = dragId
-                                            dragId = null; dragOffsetY = 0f
-                                            if (was != null) commitOrder(false, baseLiabilities)
-                                        },
+                                        onDragStart = { dragSection = false; reorder.start(account.id) },
+                                        onDrag = { dy -> reorder.drag(dy) },
+                                        onDragEnd = { reorder.end() },
                                     )
                                 }
                             } else null,
@@ -484,7 +528,44 @@ fun AccountsScreen(
                         }
                     }
                 }            }
-
         }
+
+            DisplayOrderOverlay(
+                visible = orderDirty,
+                error = orderError,
+                saving = orderSaving,
+                motionAllowed = motionAllowed,
+                onReset = { orderOverrides = emptyMap(); orderError = null },
+                onSave = { saveOrder() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp),
+                saveLabel = "Save order",
+            )
+        }
+    }
+
+    if (discardConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = { discardConfirmOpen = false },
+            title = { Text("Discard changes?") },
+            text = { Text("Your new display order hasn't been saved.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        discardConfirmOpen = false
+                        orderOverrides = emptyMap()
+                        orderError = null
+                        reorderMode = false
+                        onBack?.invoke()
+                    },
+                ) { Text("Discard") }
+            },
+            dismissButton = {
+                TextButton(onClick = { discardConfirmOpen = false }) { Text("Keep editing") }
+            },
+        )
     }
 }

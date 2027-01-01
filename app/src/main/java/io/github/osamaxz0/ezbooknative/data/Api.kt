@@ -41,13 +41,21 @@ enum class ProbeResult {
  * File-private top level on purpose: both the class and its
  * companion/static call paths parse response bodies.
  */
+class ServerUnavailableException(message: String) : RuntimeException(message)
+
 private fun parseJsonResponse(code: Int, text: String): JSONObject = try {
     JSONObject(text)
 } catch (_: org.json.JSONException) {
-    throw RuntimeException(
+    throw ServerUnavailableException(
         if (code in 200..299) "The server returned an unexpected non-JSON response."
         else "API $code (the server returned a non-JSON error page)",
     )
+}
+
+/** Pure verdict for the pre-push reachability probe's version response. */
+internal fun isEzBookkeepingAlive(code: Int, body: String): Boolean {
+    val j = runCatching { JSONObject(body) }.getOrNull() ?: return false
+    return j.optInt("errorCode", 0) == 202012 || (code == 200 && j.has("result"))
 }
 
 class Api {
@@ -65,6 +73,33 @@ class Api {
 
     /** Stable identity for process-lived caches keyed to the connection. */
     val cacheKey: String get() = "$baseUrl|${token ?: "-"}"
+
+    /**
+     * Real server-reachability check before the offline queue pushes anything
+     * (2.0.1). VALIDATED only proves the phone reached the internet; a dead
+     * origin, tunnel error page or non-JSON gateway is not reachable. Short
+     * timeouts and no auth: the version endpoint is public.
+     */
+    fun serverReachable(): Boolean {
+        var conn: HttpURLConnection? = null
+        return try {
+            val c = (URL("$baseUrl/api/v1/systems/version.json").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4000
+                readTimeout = 5000
+                setRequestProperty("Accept", "application/json")
+            }
+            conn = c
+            val code = c.responseCode
+            val stream = if (code in 200..299) c.inputStream else c.errorStream
+            val text = stream?.bufferedReader()?.readText() ?: ""
+            isEzBookkeepingAlive(code, text)
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
 
     fun call(method: String, path: String, body: JSONObject? = null): JSONObject {
         val started = System.nanoTime()

@@ -262,6 +262,33 @@ private data class PendingDelete(
     var job: kotlinx.coroutines.Job? = null,
 )
 
+/**
+ * Reorders each sibling level of a local category tree by `displayOrder`
+ * (the JSON array is what Manage and the pickers read). Local display-order
+ * saves update the field, so the array must follow or the saved order snaps
+ * back on reload.
+ */
+internal fun reorderLocalCategoryTree(root: JSONObject, serverType: Int): JSONObject {
+    fun resort(a: JSONArray): JSONArray {
+        val indexed = (0 until a.length()).mapNotNull { idx ->
+            a.optJSONObject(idx)?.let { node ->
+                node.optJSONArray("subCategories")?.let { subs ->
+                    node.put("subCategories", resort(subs))
+                }
+                node to idx
+            }
+        }
+        val sorted = indexed.sortedWith(
+            compareBy<Pair<JSONObject, Int>> { it.first.optInt("displayOrder", 0) }
+                .thenBy { it.second },
+        )
+        return JSONArray().also { out -> sorted.forEach { out.put(it.first) } }
+    }
+    val arr = root.optJSONArray(serverType.toString()) ?: return root
+    root.put(serverType.toString(), resort(arr))
+    return root
+}
+
 class LedgerRepo(internal val ctx: android.content.Context, internal val store: TokenStore) {
     val api get() = Api(store)
 
@@ -1158,6 +1185,10 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
                 }
             }
             apply(arr)
+            // The JSON array itself is what Manage and the pickers read, so
+            // reorder each sibling level by the updated displayOrder (local
+            // saves had updated the field but left the array order untouched).
+            reorderLocalCategoryTree(root, serverType)
             if (changed) writeLocalCategoryRoot(serverType, root)
         }
     }
@@ -1293,6 +1324,9 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
     /** Pushes every queued op in order. Safe to call redundantly. */
     suspend fun syncPending() = queueEngine.syncPending()
 
+    /** True while the last reconnect sync found the server itself not answering (Compose state). */
+    val serverDown: Boolean get() = queueEngine.serverDown
+
     /** Fire-and-forget sync trigger (reconnect, save-while-online folds). */
     fun triggerSync() = queueEngine.trigger()
 
@@ -1369,6 +1403,13 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
      * recorded detail lands, then disarm and return the report. Null when
      * not armed — the common case costs one volatile read.
      */
+    /** Drop an armed reconnect report after a failed probe so it cannot fire stale later. */
+    fun disarmReconnectReport() {
+        reconnectArmed = false
+        reconnectAccountsBefore = null
+        reconnectDetails.clear()
+    }
+
     suspend fun takeReconnectReport(): ReconnectReport? {
         if (!reconnectArmed) return null
         monthInFlight.values.toList().forEach { job ->
@@ -2003,11 +2044,20 @@ class LedgerRepo(internal val ctx: android.content.Context, internal val store: 
             val previous = monthCache[key] ?: mirror.readMonth(scopeKey, key)
             if (previous != null) AmountMotion.expectChange()
             val json = api.transactionsByMonth(year, month, trim = false)
+            val pendingDeleteIds = pendingDeletes.keys.toSet()
             val list = io.github.osamaxz0.ezbooknative.core.Perf.timed(
                 tag = "perf",
                 name = "parseTransactions ${json.toString().length} chars",
                 warnAboveMs = 8,
             ) { parseTransactions(json) }
+                // Unsynced rows must survive a server refresh: without this the
+                // fetch replaced the mirror month with the server's list, the
+                // queued row vanished (until a cold start re-read it) and the
+                // diff reported it as "-1 removed".
+                .let { queueEngine.overlayPending(key, it) }
+                // A soft-deleted row is still on the server until the undo window
+                // commits; keep it hidden so refresh can't resurrect it mid-undo.
+                .let { rows -> if (pendingDeleteIds.isEmpty()) rows else rows.filter { it.id !in pendingDeleteIds } }
             monthCache[key] = list
             mirror.writeMonth(scopeKey, key, list)
             // The mirror now owns this month; the pre-0.87 blob beside it is dead
