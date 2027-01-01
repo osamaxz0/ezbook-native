@@ -387,7 +387,7 @@
 })();
 
 /* latest GitHub release: same-origin Pages Function caches GitHub data at the
-   edge. Static HTML already carries a working fallback (v1.0.0 + Releases),
+   edge. Static HTML already carries a working fallback (the latest tagged release + Releases),
    so any failure here is silently ignored. */
 (function () {
   var versionEls = document.querySelectorAll('[data-release-version]');

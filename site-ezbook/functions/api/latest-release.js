@@ -4,14 +4,14 @@
  * site can show the real version / download link without calling GitHub from
  * the browser. Uses GitHub's unauthenticated API (optional GITHUB_TOKEN secret
  * raises the rate limit), falls back to the releases Atom feed if the API is
- * rate limited, and finally to a static 1.0.0 stub so the site always works.
+ * rate limited, and finally to a static 2.0.0 stub so the site always works.
  * Responses are cached at the edge; never throws a 500.
  */
 const REPO = "osamaxz0/ezbook-native";
 const FALLBACK = {
-  version: "1.0.0",
-  tag: "v1.0.0",
-  name: "ezBookkeeping Native 1.0.0",
+  version: "2.0.0",
+  tag: "v2.0.0",
+  name: "ezBookkeeping Native 2.0.0",
   html_url: `https://github.com/${REPO}/releases`,
   published_at: null,
   assets: [],
@@ -76,7 +76,7 @@ async function fromAtom() {
   const title = (block.match(/<title>([^<]+)<\/title>/i) || [])[1] || "";
   const link = (block.match(/<link[^>]+href="([^"]+)"/i) || [])[1] || "";
   const updated = (block.match(/<updated>([^<]+)<\/updated>/i) || [])[1] || null;
-  // Title may be the release name ("ezBookkeeping Native 1.0.0") or a tag.
+  // Title may be the release name ("ezBookkeeping Native 2.0.0") or a tag.
   // Prefer the tag from the release URL (/releases/tag/vX.Y.Z).
   const tagFromLink = (link.match(/\/releases\/tag\/([^/?#]+)/i) || [])[1] || "";
   const versionFromTitle = (title.match(/v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/) || [])[1] || "";
