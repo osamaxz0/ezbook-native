@@ -387,8 +387,9 @@
 })();
 
 /* latest GitHub release: same-origin Pages Function caches GitHub data at the
-   edge. Static HTML already carries a working fallback (the latest tagged release + Releases),
-   so any failure here is silently ignored. */
+   edge. The Pages middleware already writes the same values into the HTML on the
+   server; this keeps pages that were served from a browser/HTTP cache fresh too.
+   The static HTML carries no version number, so any failure here is silently ignored. */
 (function () {
   var versionEls = document.querySelectorAll('[data-release-version]');
   var releaseLinks = document.querySelectorAll('[data-release-link]');
@@ -411,7 +412,7 @@
     .then(function (rel) {
       if (!rel || !rel.version) return;
       var version = String(rel.version);
-      versionEls.forEach(function (el) { el.textContent = version; });
+      versionEls.forEach(function (el) { el.textContent = 'v' + version; });
       if (rel.html_url) {
         releaseLinks.forEach(function (el) { el.href = rel.html_url; });
       }
